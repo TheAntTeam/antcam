@@ -1,4 +1,4 @@
-"""Main window for the RC4 STEP viewer."""
+"""Main window: STEP import through the kernel, feature list, 3D viewport, simulation tab."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence
 from PySide6.QtWidgets import (
     QFileDialog,
     QFormLayout,
+    QHeaderView,
     QLabel,
     QMainWindow,
     QMessageBox,
@@ -19,22 +20,40 @@ from PySide6.QtWidgets import (
     QToolBar,
     QTreeWidget,
     QTreeWidgetItem,
+    QTreeWidgetItemIterator,
     QVBoxLayout,
     QWidget,
 )
 
-from antcam_rc4.step_import import StepModel, import_step
+from antcam_rc4.features.describe import KIND_LABELS, feature_summary
+from antcam_rc4.features.models import FeatureKind, MachiningFeature
+from antcam_rc4.geometry import STEP_SUFFIXES, PartModel
+from antcam_rc4.part import PartAnalysis, analyze_part
 from antcam_rc4.ui.simulation_viewer import SimulationPanel
 from antcam_rc4.ui.viewer import MeshViewer
 
 __all__ = ["MainWindow"]
 
-_STEP_SUFFIXES = {".step", ".stp"}
+_STEP_SUFFIXES = STEP_SUFFIXES
+_FEATURE_ROLE = Qt.ItemDataRole.UserRole
+# Kinds listed first in the feature tree; planar faces and contours are many and less interesting.
+_KIND_ORDER = (
+    FeatureKind.HOLE,
+    FeatureKind.POCKET,
+    FeatureKind.SLOT,
+    FeatureKind.BOSS,
+    FeatureKind.CHAMFER,
+    FeatureKind.FILLET,
+    FeatureKind.FREEFORM,
+    FeatureKind.CONTOUR,
+    FeatureKind.FACE_PLANAR,
+)
 
 
 class StepLoadWorker(QObject):
-    """Import one STEP file off the GUI thread."""
+    """Import one STEP file and recognize its features off the GUI thread."""
 
+    progress = Signal(str, int, int)
     finished = Signal(object)
     failed = Signal(str)
 
@@ -45,11 +64,11 @@ class StepLoadWorker(QObject):
     @Slot()
     def run(self) -> None:
         try:
-            model = import_step(self._path)
+            result = analyze_part(self._path, progress=self.progress.emit)
         except Exception as exc:  # noqa: BLE001 - surfaced as a dialog
             self.failed.emit(str(exc))
             return
-        self.finished.emit(model)
+        self.finished.emit(result)
 
 
 class MainWindow(QMainWindow):
@@ -62,7 +81,8 @@ class MainWindow(QMainWindow):
         self.setAcceptDrops(True)
 
         self._last_dir = Path.home()
-        self._model: StepModel | None = None
+        self._model: PartModel | None = None
+        self._result: PartAnalysis | None = None
         self._thread: QThread | None = None
         self._worker: StepLoadWorker | None = None
 
@@ -126,20 +146,24 @@ class MainWindow(QMainWindow):
         self._file_value = self._value_label()
         self._bodies_value = self._value_label()
         self._faces_value = self._value_label()
+        self._edges_value = self._value_label()
         self._triangles_value = self._value_label()
         self._vertices_value = self._value_label()
         self._size_value = self._value_label()
         self._bbox_value = self._value_label()
         self._time_value = self._value_label()
+        self._schema_value = self._value_label()
         self._warnings_value = self._value_label()
         self._info_form.addRow("File", self._file_value)
         self._info_form.addRow("Bodies", self._bodies_value)
         self._info_form.addRow("Faces", self._faces_value)
+        self._info_form.addRow("Edges", self._edges_value)
         self._info_form.addRow("Triangles", self._triangles_value)
         self._info_form.addRow("Vertices", self._vertices_value)
         self._info_form.addRow("Size", self._size_value)
         self._info_form.addRow("Bounds", self._bbox_value)
         self._info_form.addRow("Import", self._time_value)
+        self._info_form.addRow("Schema", self._schema_value)
         self._info_form.addRow("Warnings", self._warnings_value)
         layout.addLayout(self._info_form)
 
@@ -155,6 +179,20 @@ class MainWindow(QMainWindow):
         header.resizeSection(2, 72)
         header.resizeSection(3, 72)
         layout.addWidget(self._body_tree, 1)
+
+        features_title = QLabel("Features", page)
+        features_title.setObjectName("panelTitle")
+        layout.addWidget(features_title)
+        self._feature_tree = QTreeWidget(page)
+        self._feature_tree.setHeaderLabels(["Feature", "Conf."])
+        self._feature_tree.setAlternatingRowColors(True)
+        self._feature_tree.setUniformRowHeights(True)
+        feature_header = self._feature_tree.header()
+        feature_header.setStretchLastSection(False)
+        feature_header.setSectionResizeMode(0, QHeaderView.ResizeMode.Stretch)
+        feature_header.resizeSection(1, 48)
+        self._feature_tree.itemSelectionChanged.connect(self._on_feature_selection)
+        layout.addWidget(self._feature_tree, 2)
 
         hint = QLabel(
             "Controls: drag sinistro orbita · drag centrale/destro pan · rotella zoom · F fit · R reset",
@@ -258,6 +296,7 @@ class MainWindow(QMainWindow):
         worker = StepLoadWorker(path)
         worker.moveToThread(thread)
         thread.started.connect(worker.run)
+        worker.progress.connect(self._on_progress)
         worker.finished.connect(self._on_loaded)
         worker.failed.connect(self._on_failed)
         worker.finished.connect(thread.quit)
@@ -269,15 +308,27 @@ class MainWindow(QMainWindow):
         self._worker = worker
         thread.start()
 
+    @Slot(str, int, int)
+    def _on_progress(self, stage: str, done: int, total: int) -> None:
+        if total > 0:
+            self._progress.setRange(0, total)
+            self._progress.setValue(done)
+        label = "Reading" if stage == "read" else "Tessellating"
+        self._status.setText(f"{label}… {done}/{total}" if total else f"{label}…")
+
     @Slot(object)
-    def _on_loaded(self, model: StepModel) -> None:
+    def _on_loaded(self, result: PartAnalysis) -> None:
+        model = result.model
         self._model = model
+        self._result = result
         self._tabs.setCurrentIndex(0)
         self._viewer.set_model(model)
         self._stack.setCurrentWidget(self._viewer)
         self._update_info(model)
+        self._update_features(result)
         self._status.setText(
-            f"Loaded {model.path.name} — {model.triangle_count:,} triangles in {model.import_seconds:.2f}s"
+            f"Loaded {model.path.name} — {model.triangle_count:,} triangles in {model.import_seconds:.2f}s, "
+            f"{result.feature_count} features in {result.feature_seconds:.2f}s"
         )
         self.setWindowTitle(f"AntCAM RC4 — {model.path.name}")
         self._viewer.setFocus()
@@ -296,6 +347,7 @@ class MainWindow(QMainWindow):
             self._status.setText("Ready — open a STEP file")
 
     def _set_busy(self, busy: bool) -> None:
+        self._progress.setRange(0, 0)
         self._progress.setVisible(busy)
         self._open_action.setEnabled(not busy)
         self._close_action.setEnabled(not busy)
@@ -304,16 +356,18 @@ class MainWindow(QMainWindow):
 
     def _on_close_model(self) -> None:
         self._model = None
+        self._result = None
         self._viewer.clear()
         self._stack.setCurrentWidget(self._placeholder)
         self._reset_info()
         self._status.setText("Ready — open a STEP file")
         self.setWindowTitle("AntCAM RC4 — STEP viewer")
 
-    def _update_info(self, model: StepModel) -> None:
+    def _update_info(self, model: PartModel) -> None:
         self._file_value.setText(str(model.path))
         self._bodies_value.setText(str(len(model.bodies)))
         self._faces_value.setText(f"{model.face_count:,}")
+        self._edges_value.setText(f"{model.edge_count:,}")
         self._triangles_value.setText(f"{model.triangle_count:,}")
         self._vertices_value.setText(f"{model.vertex_count:,}")
         sx, sy, sz = model.size_mm
@@ -323,9 +377,10 @@ class MainWindow(QMainWindow):
             f"({model.bbox_max[0]:.2f}, {model.bbox_max[1]:.2f}, {model.bbox_max[2]:.2f})"
         )
         self._time_value.setText(
-            f"{model.import_seconds:.2f}s  (tolerance {model.tolerance_mm:g} mm, "
-            f"angle {model.angular_deflection_deg:g}°)"
+            f"read {model.read_seconds:.2f}s + mesh {model.mesh_seconds:.2f}s  "
+            f"(tolerance {model.tolerance_mm:g} mm, angle {model.angle_deg:g}°)"
         )
+        self._schema_value.setText(" · ".join(part for part in (model.schema, model.system) if part) or "—")
         self._warnings_value.setText("\n".join(model.warnings) if model.warnings else "none")
 
         self._body_tree.clear()
@@ -350,10 +405,69 @@ class MainWindow(QMainWindow):
             self._size_value,
             self._bbox_value,
             self._time_value,
+            self._schema_value,
+            self._edges_value,
             self._warnings_value,
         ):
             label.setText("—")
         self._body_tree.clear()
+        self._feature_tree.clear()
+
+    # ------------------------------------------------------------------ features
+    def _update_features(self, result: PartAnalysis) -> None:
+        self._feature_tree.clear()
+        if result.feature_warnings:
+            current = self._warnings_value.text()
+            extra = "\n".join(result.feature_warnings)
+            self._warnings_value.setText(extra if current in {"", "none", "—"} else f"{current}\n{extra}")
+        multi_body = len(result.model.bodies) > 1
+        for body, graph in zip(result.model.bodies, result.graphs, strict=True):
+            if graph is None:
+                continue
+            body_item: QTreeWidgetItem | None = None
+            if multi_body:
+                body_item = QTreeWidgetItem([f"{body.name} ({len(graph.features)})", ""])
+                self._feature_tree.addTopLevelItem(body_item)
+            for kind in _KIND_ORDER:
+                features = graph.by_kind(kind)
+                if not features:
+                    continue
+                group = QTreeWidgetItem([f"{KIND_LABELS[kind]} ({len(features)})", ""])
+                group.setData(0, _FEATURE_ROLE, (body.index, _faces_of(features)))
+                if body_item is None:
+                    self._feature_tree.addTopLevelItem(group)
+                else:
+                    body_item.addChild(group)
+                for feature in features:
+                    item = QTreeWidgetItem([feature_summary(feature), f"{feature.confidence:.2f}"])
+                    item.setData(0, _FEATURE_ROLE, (body.index, frozenset(feature.face_indices)))
+                    item.setToolTip(0, "\n".join((feature.id, *feature.evidence, *feature.warnings)))
+                    group.addChild(item)
+                group.setExpanded(kind not in {FeatureKind.CONTOUR, FeatureKind.FACE_PLANAR})
+            if body_item is not None:
+                body_item.setExpanded(True)
+
+    @Slot()
+    def _on_feature_selection(self) -> None:
+        highlight: dict[int, set[int]] = {}
+        for item in self._feature_tree.selectedItems():
+            data = item.data(0, _FEATURE_ROLE)
+            if not data:
+                continue
+            body_index, faces = data
+            highlight.setdefault(body_index, set()).update(faces)
+        self._viewer.set_highlight({body: frozenset(faces) for body, faces in highlight.items()})
+
+    def feature_items(self) -> list[QTreeWidgetItem]:
+        """All feature rows (leaves) of the feature tree, for tests and automation."""
+        items: list[QTreeWidgetItem] = []
+        iterator = QTreeWidgetItemIterator(self._feature_tree)
+        while iterator.value():
+            item = iterator.value()
+            if item.childCount() == 0 and item.data(0, _FEATURE_ROLE):
+                items.append(item)
+            iterator += 1
+        return items
 
     # ------------------------------------------------------------------ drag & drop
     def dragEnterEvent(self, event: QDragEnterEvent) -> None:
@@ -396,3 +510,7 @@ class MainWindow(QMainWindow):
             self._thread.quit()
             self._thread.wait(2000)
         super().closeEvent(event)
+
+
+def _faces_of(features: tuple[MachiningFeature, ...]) -> frozenset[int]:
+    return frozenset(face for feature in features for face in feature.face_indices)

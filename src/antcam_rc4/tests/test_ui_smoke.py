@@ -32,6 +32,33 @@ def test_main_window_constructs(qt_app) -> None:  # noqa: ANN001
         window.close()
 
 
+def test_main_window_shows_part_and_features(qt_app) -> None:  # noqa: ANN001
+    from pathlib import Path
+
+    from PySide6.QtCore import Qt
+
+    from antcam_rc4.part import analyze_part
+    from antcam_rc4.ui.main_window import MainWindow
+
+    analysis = analyze_part(Path(__file__).parent / "data" / "step" / "flange.step")
+    window = MainWindow()
+    try:
+        window._on_loaded(analysis)
+        assert window._viewer.model is analysis.model
+        assert window._faces_value.text() == str(analysis.model.face_count)
+        items = window.feature_items()
+        assert len(items) == analysis.feature_count
+        hole_item = next(item for item in items if item.text(0).startswith("Ø24.00"))
+        hole_item.setSelected(True)
+        body_index, faces = hole_item.data(0, Qt.ItemDataRole.UserRole)
+        assert window._viewer.highlight == {body_index: faces}
+        window._on_close_model()
+        assert window.feature_items() == []
+        assert window._viewer.highlight == {}
+    finally:
+        window.close()
+
+
 def test_standalone_simulation_window_constructs(qt_app) -> None:  # noqa: ANN001
     from antcam_rc4.simulation.demo import build_demo_timeline
     from antcam_rc4.ui.simulation_viewer import SimulationWindow

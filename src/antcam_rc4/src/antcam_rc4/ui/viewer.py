@@ -1,4 +1,4 @@
-"""Minimal OpenGL mesh viewer for imported STEP models."""
+"""OpenGL viewer for imported parts: flat-shaded B-rep display mesh, B-rep edges, face highlight."""
 
 from __future__ import annotations
 
@@ -15,7 +15,7 @@ from PySide6.QtOpenGL import (
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 
-from antcam_rc4.step_import import StepModel, flat_triangle_data
+from antcam_rc4.geometry import PartModel, flat_triangle_data
 from antcam_rc4.ui.camera import OrbitCamera
 
 __all__ = ["MeshViewer"]
@@ -32,6 +32,7 @@ GL_COLOR_BUFFER_BIT = 0x4000
 GL_DEPTH_BUFFER_BIT = 0x0100
 GL_MULTISAMPLE = 0x809D
 GL_LINE_SMOOTH = 0x0B20
+GL_POLYGON_OFFSET_FILL = 0x8037
 
 _MESH_VERTEX = """
 #version 330 core
@@ -107,10 +108,19 @@ _PALETTE: tuple[tuple[float, float, float], ...] = (
     (0.66, 0.62, 0.84),
     (0.48, 0.74, 0.80),
 )
+_HIGHLIGHT = (1.00, 0.62, 0.18)
+_EDGE_COLOR = (0.04, 0.05, 0.07, 0.85)
+
+Highlight = dict[int, frozenset[int]]
+"""Body index -> B-rep face indices to highlight."""
 
 
 class MeshViewer(QOpenGLWidget):
-    """Draw one imported STEP model with flat shading, a grid and an axis triad."""
+    """Draw one imported part with flat shading, B-rep edges, a grid and an axis triad.
+
+    Faces can be highlighted by B-rep face index (``set_highlight``): every display triangle
+    carries its face through ``PartBody.tri_face``.
+    """
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
@@ -119,7 +129,8 @@ class MeshViewer(QOpenGLWidget):
         self.setMouseTracking(True)
 
         self._camera = OrbitCamera()
-        self._model: StepModel | None = None
+        self._model: PartModel | None = None
+        self._highlight: Highlight = {}
         self._gl = None
         self._ready = False
         self._gl_error: str | None = None
@@ -138,12 +149,17 @@ class MeshViewer(QOpenGLWidget):
 
     # ------------------------------------------------------------------ model
     @property
-    def model(self) -> StepModel | None:
+    def model(self) -> PartModel | None:
         return self._model
 
-    def set_model(self, model: StepModel | None) -> None:
+    @property
+    def highlight(self) -> Highlight:
+        return dict(self._highlight)
+
+    def set_model(self, model: PartModel | None) -> None:
         """Replace the displayed model and refit the camera."""
         self._model = model
+        self._highlight = {}
         if self._ready:
             self._upload_model()
         if model is not None and model.bodies:
@@ -151,9 +167,19 @@ class MeshViewer(QOpenGLWidget):
         else:
             self.update()
 
+    def set_highlight(self, highlight: Highlight | None) -> None:
+        """Highlight B-rep faces (``{body_index: face_indices}``); ``None`` clears it."""
+        self._highlight = {body: frozenset(faces) for body, faces in (highlight or {}).items() if faces}
+        if self._ready and self._model is not None:
+            self.makeCurrent()
+            self._upload_mesh()
+            self.doneCurrent()
+        self.update()
+
     def clear(self) -> None:
         """Remove the current model and show an empty viewport."""
         self._model = None
+        self._highlight = {}
         self._mesh_vertex_count = 0
         self._line_vertex_count = 0
         self.update()
@@ -225,13 +251,18 @@ class MeshViewer(QOpenGLWidget):
     def _upload_model(self) -> None:
         if not self._ready or self._model is None:
             return
-        mesh_data = self._mesh_vertex_data(self._model)
-        self._mesh_vertex_count = len(mesh_data)
-        self._upload(self._mesh_vao, self._mesh_vbo, self._mesh_program, mesh_data, stride=9, solid=True)
+        self._upload_mesh()
 
         line_data = self._line_vertex_data(self._model)
         self._line_vertex_count = len(line_data)
         self._upload(self._line_vao, self._line_vbo, self._line_program, line_data, stride=7, solid=False)
+
+    def _upload_mesh(self) -> None:
+        if self._model is None:
+            return
+        mesh_data = self._mesh_vertex_data(self._model, self._highlight)
+        self._mesh_vertex_count = len(mesh_data)
+        self._upload(self._mesh_vao, self._mesh_vbo, self._mesh_program, mesh_data, stride=9, solid=True)
 
     def _upload(
         self,
@@ -266,21 +297,26 @@ class MeshViewer(QOpenGLWidget):
         vao.release()
 
     @staticmethod
-    def _mesh_vertex_data(model: StepModel) -> np.ndarray:
+    def _mesh_vertex_data(model: PartModel, highlight: Highlight | None = None) -> np.ndarray:
         blocks: list[np.ndarray] = []
         for index, body in enumerate(model.bodies):
             positions, normals = flat_triangle_data(body)
             if positions.size == 0:
                 continue
-            color = np.asarray(_PALETTE[index % len(_PALETTE)], dtype=np.float32)
-            colors = np.tile(color, (len(positions), 1))
+            base = body.color or _PALETTE[index % len(_PALETTE)]
+            triangle_colors = np.tile(np.asarray(base, dtype=np.float32), (body.triangle_count, 1))
+            faces = (highlight or {}).get(index)
+            if faces:
+                selected = np.isin(body.tri_face, np.fromiter(faces, dtype=np.int64))
+                triangle_colors[selected] = _HIGHLIGHT
+            colors = np.repeat(triangle_colors, 3, axis=0)
             blocks.append(np.concatenate((positions, normals, colors), axis=1))
         if not blocks:
             return np.empty((0, 9), dtype=np.float32)
         return np.concatenate(blocks, axis=0).astype(np.float32, copy=False)
 
     @staticmethod
-    def _line_vertex_data(model: StepModel) -> np.ndarray:
+    def _line_vertex_data(model: PartModel) -> np.ndarray:
         if not model.bodies:
             return np.empty((0, 7), dtype=np.float32)
 
@@ -304,6 +340,18 @@ class MeshViewer(QOpenGLWidget):
         ) -> None:
             rows.append((x1, y1, z1, *color))
             rows.append((x2, y2, z2, *color))
+
+        # B-rep edges as polylines.
+        for body in model.bodies:
+            for polyline in body.edges:
+                if len(polyline) < 2:
+                    continue
+                for start, end in zip(polyline[:-1], polyline[1:], strict=True):
+                    line(
+                        float(start[0]), float(start[1]), float(start[2]),
+                        float(end[0]), float(end[1]), float(end[2]),
+                        _EDGE_COLOR,
+                    )  # fmt: skip
 
         # Ground grid on the stock/part bottom plane.
         grid_color = (0.35, 0.38, 0.44, 0.75)
@@ -348,7 +396,11 @@ class MeshViewer(QOpenGLWidget):
             self._set_matrix(self._mesh_program, "u_view_projection", mvp)
             self._set_vector(self._mesh_program, "u_light_dir", (-0.45, -0.65, -1.0))
             self._mesh_vao.bind()
+            # Push filled triangles back so B-rep edges drawn on top do not z-fight.
+            self._gl.glEnable(GL_POLYGON_OFFSET_FILL)
+            self._gl.glPolygonOffset(1.0, 1.0)
             self._gl.glDrawArrays(GL_TRIANGLES, 0, self._mesh_vertex_count)
+            self._gl.glDisable(GL_POLYGON_OFFSET_FILL)
             self._mesh_vao.release()
             self._mesh_program.release()
 
