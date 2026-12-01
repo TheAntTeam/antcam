@@ -1,0 +1,34 @@
+{
+  "box_10x20x30.step": {
+    "description": "box 10×20×30 mm at the origin",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "horizontal_hole.step": {
+    "description": "block 40×30×10 with a Ø6 through hole along X at y=15, z=5",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "open_pocket.step": {
+    "description": "block 40×30×10 with a 10×10×5 notch open on the x=0 side",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "closed_pocket.step": {
+    "description": "block 40×30×10 with a closed 20×10×5 pocket",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "open_slot.step": {
+    "description": "block 40×30×10 with a 6 mm wide, 5 mm deep slot through along X",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "boss.step": {
+    "description": "block 40×30×10 with a 10×10×5 boss on top",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "chamfer.step": {
+    "description": "block 40×30×10 with a conical countersink R8→R3, 3 mm deep",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  },
+  "torus.step": {
+    "description": "torus R10 r2 (fillet-like toroidal face)",
+    "generator": "tools/make_step_corpus.py (OpenCascade)"
+  }
+}

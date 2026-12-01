@@ -152,32 +152,8 @@ def test_options_disable_features_and_filter_holes() -> None:
     assert holes[0].opening_radius_mm == pytest.approx(12.0, abs=1e-3)
 
 
-def test_non_vertical_hole_is_recognized_and_tagged(tmp_path: Path) -> None:
-    pytest.importorskip("OCP")
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCylinder
-    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
-
-    base = BRepPrimAPI_MakeBox(40, 30, 10).Shape()
-    cylinder = BRepPrimAPI_MakeCylinder(
-        gp_Ax2(gp_Pnt(-5, 15, 5), gp_Dir(1, 0, 0)),
-        3,
-        50,
-    ).Shape()
-    path = tmp_path / "horizontal_hole.step"
-    writer = STEPControl_Writer()
-    assert (
-        writer.Transfer(
-            BRepAlgoAPI_Cut(base, cylinder).Shape(),
-            STEPControl_StepModelType.STEPControl_AsIs,
-        )
-        == IFSelect_RetDone
-    )
-    assert writer.Write(str(path)) == IFSelect_RetDone
-
-    body = StepDocument.from_path(str(path)).body(0)
+def test_non_vertical_hole_is_recognized_and_tagged() -> None:
+    body = _body("synthetic/horizontal_hole.step")
     graph = recognize_features(body, topology=body.topology(include_circles=True))
     holes = graph.by_kind(FeatureKind.HOLE)
     assert len(holes) == 1
@@ -197,28 +173,8 @@ def test_non_vertical_hole_is_recognized_and_tagged(tmp_path: Path) -> None:
     assert not vertical_only.by_kind(FeatureKind.HOLE)
 
 
-def test_synthetic_open_pocket(tmp_path: Path) -> None:
-    pytest.importorskip("OCP")
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-    from OCP.gp import gp_Pnt
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
-
-    base = BRepPrimAPI_MakeBox(40, 30, 10).Shape()
-    notch = BRepPrimAPI_MakeBox(gp_Pnt(-5, 10, 5), 10, 10, 10).Shape()
-    path = tmp_path / "open_pocket.step"
-    writer = STEPControl_Writer()
-    assert (
-        writer.Transfer(
-            BRepAlgoAPI_Cut(base, notch).Shape(),
-            STEPControl_StepModelType.STEPControl_AsIs,
-        )
-        == IFSelect_RetDone
-    )
-    assert writer.Write(str(path)) == IFSelect_RetDone
-
-    body = StepDocument.from_path(str(path)).body(0)
+def test_synthetic_open_pocket() -> None:
+    body = _body("synthetic/open_pocket.step")
     graph = recognize_features(body, topology=body.topology(include_circles=True))
     pockets = graph.by_kind(FeatureKind.POCKET)
     assert len(pockets) == 1
@@ -231,29 +187,8 @@ def test_synthetic_open_pocket(tmp_path: Path) -> None:
     assert pocket.depth_mm == pytest.approx(5.0, abs=1e-3)
 
 
-def test_synthetic_pocket_and_slot(tmp_path: Path) -> None:
-    pytest.importorskip("OCP")
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-    from OCP.gp import gp_Pnt
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
-
-    def write(shape, path: Path) -> None:
-        writer = STEPControl_Writer()
-        assert writer.Transfer(shape, STEPControl_StepModelType.STEPControl_AsIs) == IFSelect_RetDone
-        assert writer.Write(str(path)) == IFSelect_RetDone
-
-    base = BRepPrimAPI_MakeBox(40, 30, 10).Shape()
-    pocket_tool = BRepPrimAPI_MakeBox(gp_Pnt(10, 10, 5), 20, 10, 10).Shape()
-    pocket_path = tmp_path / "pocket.step"
-    write(BRepAlgoAPI_Cut(base, pocket_tool).Shape(), pocket_path)
-
-    slot_tool = BRepPrimAPI_MakeBox(gp_Pnt(-5, 12, 5), 50, 6, 10).Shape()
-    slot_path = tmp_path / "slot.step"
-    write(BRepAlgoAPI_Cut(base, slot_tool).Shape(), slot_path)
-
-    pocket_body = StepDocument.from_path(str(pocket_path)).body(0)
+def test_synthetic_pocket_and_slot() -> None:
+    pocket_body = _body("synthetic/closed_pocket.step")
     pocket_graph = recognize_features(
         pocket_body,
         topology=pocket_body.topology(include_circles=True),
@@ -276,7 +211,7 @@ def test_synthetic_pocket_and_slot(tmp_path: Path) -> None:
     assert all(segment.kind is ContourSegmentKind.LINE for segment in contour.contour_segments)
     assert all(segment.exact for segment in contour.contour_segments)
 
-    slot_body = StepDocument.from_path(str(slot_path)).body(0)
+    slot_body = _body("synthetic/open_slot.step")
     slot_graph = recognize_features(
         slot_body,
         topology=slot_body.topology(include_circles=True),
@@ -301,27 +236,8 @@ def test_synthetic_pocket_and_slot(tmp_path: Path) -> None:
     assert any(pocket.role == "open_pocket" for pocket in not_a_slot.by_kind(FeatureKind.POCKET))
 
 
-def _write_shape(shape, path: Path) -> None:
-    from OCP.IFSelect import IFSelect_RetDone
-    from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
-
-    writer = STEPControl_Writer()
-    assert writer.Transfer(shape, STEPControl_StepModelType.STEPControl_AsIs) == IFSelect_RetDone
-    assert writer.Write(str(path)) == IFSelect_RetDone
-
-
-def test_synthetic_boss(tmp_path: Path) -> None:
-    pytest.importorskip("OCP")
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Fuse
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox
-    from OCP.gp import gp_Pnt
-
-    base = BRepPrimAPI_MakeBox(40, 30, 10).Shape()
-    boss = BRepPrimAPI_MakeBox(gp_Pnt(15, 10, 10), 10, 10, 5).Shape()
-    path = tmp_path / "boss.step"
-    _write_shape(BRepAlgoAPI_Fuse(base, boss).Shape(), path)
-
-    body = StepDocument.from_path(str(path)).body(0)
+def test_synthetic_boss() -> None:
+    body = _body("synthetic/boss.step")
     graph = recognize_features(body, topology=body.topology(include_circles=True))
     bosses = graph.by_kind(FeatureKind.BOSS)
     assert len(bosses) == 1
@@ -333,18 +249,8 @@ def test_synthetic_boss(tmp_path: Path) -> None:
     assert feature.confidence >= 0.9
 
 
-def test_synthetic_chamfer(tmp_path: Path) -> None:
-    pytest.importorskip("OCP")
-    from OCP.BRepAlgoAPI import BRepAlgoAPI_Cut
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeBox, BRepPrimAPI_MakeCone
-    from OCP.gp import gp_Ax2, gp_Dir, gp_Pnt
-
-    base = BRepPrimAPI_MakeBox(40, 30, 10).Shape()
-    cone = BRepPrimAPI_MakeCone(gp_Ax2(gp_Pnt(20, 15, 10), gp_Dir(0, 0, -1)), 8, 3, 3).Shape()
-    path = tmp_path / "chamfer.step"
-    _write_shape(BRepAlgoAPI_Cut(base, cone).Shape(), path)
-
-    body = StepDocument.from_path(str(path)).body(0)
+def test_synthetic_chamfer() -> None:
+    body = _body("synthetic/chamfer.step")
     graph = recognize_features(body, topology=body.topology(include_circles=True))
     chamfers = graph.by_kind(FeatureKind.CHAMFER)
     assert len(chamfers) == 1
@@ -355,14 +261,8 @@ def test_synthetic_chamfer(tmp_path: Path) -> None:
     assert feature.confidence >= 0.8
 
 
-def test_synthetic_fillet(tmp_path: Path) -> None:
-    pytest.importorskip("OCP")
-    from OCP.BRepPrimAPI import BRepPrimAPI_MakeTorus
-
-    path = tmp_path / "fillet.step"
-    _write_shape(BRepPrimAPI_MakeTorus(10, 2).Shape(), path)
-
-    body = StepDocument.from_path(str(path)).body(0)
+def test_synthetic_fillet() -> None:
+    body = _body("synthetic/torus.step")
     graph = recognize_features(body, topology=body.topology(include_circles=True))
     fillets = graph.by_kind(FeatureKind.FILLET)
     assert len(fillets) == 1
