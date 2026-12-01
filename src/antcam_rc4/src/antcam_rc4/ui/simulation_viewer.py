@@ -119,17 +119,28 @@ def _flat_vertices(mesh: RenderMesh) -> np.ndarray:
     positions = np.stack((p0, p1, p2), axis=1).reshape(-1, 3)
     normal_rows = np.repeat(normals, 3, axis=0)
     # The mesh shader uses RGB; the RenderMesh color is RGBA for line reuse.
-    colors = np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (len(positions), 1))
+    colors = _expanded_colors(mesh, triangles, len(positions))
     return np.concatenate((positions, normal_rows, colors), axis=1).astype(np.float32)
 
 
+def _expanded_colors(mesh: RenderMesh, triangles: np.ndarray, count: int) -> np.ndarray:
+    if mesh.colors is not None and len(mesh.colors) == len(mesh.vertices):
+        return mesh.colors[triangles].reshape(-1, 3).astype(np.float32, copy=False)
+    return np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (count, 1))
+
+
 def _mesh_vertices(mesh: RenderMesh) -> np.ndarray:
-    """Interleave positions/normals/colors for the shader, keeping provided vertex normals."""
+    """Interleave positions/normals/colors for the shader, keeping provided vertex normals.
+
+    The viewers draw non-indexed (``glDrawArrays``), so the arrays are expanded through
+    ``mesh.triangles`` exactly like the flat fallback does.
+    """
     if mesh.normals is None or len(mesh.normals) != len(mesh.vertices):
         return _flat_vertices(mesh)
-    positions = mesh.vertices.astype(np.float32, copy=False)
-    normals = mesh.normals.astype(np.float32, copy=False)
-    colors = np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (len(positions), 1))
+    triangles = mesh.triangles
+    positions = mesh.vertices[triangles].reshape(-1, 3).astype(np.float32, copy=False)
+    normals = mesh.normals[triangles].reshape(-1, 3).astype(np.float32, copy=False)
+    colors = _expanded_colors(mesh, triangles, len(positions))
     return np.concatenate((positions, normals, colors), axis=1).astype(np.float32)
 
 

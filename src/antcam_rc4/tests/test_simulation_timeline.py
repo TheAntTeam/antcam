@@ -136,3 +136,44 @@ def test_heightfield_render_normals_are_smooth_on_top_and_flat_on_walls() -> Non
     assert np.all(np.abs(normals[wall_mask, 2]) < 1e-3)
     # Bottom vertices point straight down.
     assert (normals[:, 2] == -1.0).any()
+
+
+def test_heightfield_render_colors_distinguish_stock_and_cut() -> None:
+    backend = _backend()
+    backend.apply_move(Move(MotionKind.CUT, (5.0, 10.0, 6.0), (15.0, 10.0, 6.0)), RevolvedToolProfile("flat", 4.0))
+    snapshot = backend.snapshot()
+    mesh = snapshot_to_mesh(snapshot)
+    assert mesh.colors is not None and mesh.colors.shape == mesh.vertices.shape
+    inside = snapshot.inside.ravel()
+    top_colors = mesh.colors[np.arange(inside.size)[inside]]
+    top_z = snapshot.z.ravel()[inside]
+    is_cut = top_z < snapshot.bounds.top_z - 1e-4
+    assert is_cut.any() and (~is_cut).any()
+    cut = top_colors[is_cut]
+    stock = top_colors[~is_cut]
+    assert (cut[:, 0] > cut[:, 2]).all()  # orange
+    assert (stock[:, 2] > stock[:, 0]).all()  # blue
+
+
+def test_heightfield_render_steep_cells_get_wall_normals() -> None:
+    backend = _backend()
+    backend.apply_move(Move(MotionKind.CUT, (5.0, 10.0, 6.0), (15.0, 10.0, 6.0)), RevolvedToolProfile("flat", 4.0))
+    mesh = snapshot_to_mesh(backend.snapshot())
+    normals = mesh.normals
+    assert normals is not None
+    inside = backend.snapshot().inside.ravel()
+    top_normals = normals[np.arange(inside.size)[inside]]
+    horizontal = np.abs(top_normals[:, 2]) < 0.5
+    assert horizontal.any()
+
+
+def test_mesh_vertices_expand_through_triangles_with_colors() -> None:
+    from antcam_rc4.ui.simulation_viewer import _mesh_vertices
+
+    backend = _backend()
+    mesh = snapshot_to_mesh(backend.snapshot())
+    data = _mesh_vertices(mesh)
+    assert data.shape == (3 * mesh.triangle_count, 9)
+    assert mesh.colors is not None
+    first = mesh.triangles[0][0]
+    assert np.allclose(data[0, 6:9], mesh.colors[first])

@@ -42,6 +42,8 @@ class RenderMesh:
     face_count: int = 0
     normals: np.ndarray | None = None
     """Per-vertex normals (N, 3); when set they override flat face normals in the viewers."""
+    colors: np.ndarray | None = None
+    """Per-vertex RGB colors (N, 3); when set they override the uniform ``color``."""
 
     @property
     def triangle_count(self) -> int:
@@ -205,15 +207,37 @@ def heightfield_to_mesh(
     triangles = [np.stack((a, b, c), axis=1), np.stack((a, c, d), axis=1)]
     vertices = [top]
 
-    # Top normals from the heightfield gradient (up is +Z).
+    # Top normals from the heightfield gradient. Steep ramps are snapped to a horizontal
+    # wall normal so the one-cell pocket sides read as vertical walls (research phase A).
     res = snapshot.resolution_mm
     zp = np.pad(z, 1, mode="edge")
     dzdx = (zp[1:-1, 2:] - zp[1:-1, :-2]) / (2.0 * res)
     dzdy = (zp[2:, 1:-1] - zp[:-2, 1:-1]) / (2.0 * res)
-    top_normals = np.stack((-dzdx, -dzdy, np.ones_like(z)), axis=-1).reshape(-1, 3).astype(np.float32)
-    lengths = np.linalg.norm(top_normals, axis=1, keepdims=True)
-    top_normals = top_normals / np.maximum(lengths, 1e-9)
+    slope = np.hypot(dzdx, dzdy)
+    steep = slope >= 1.0
+    nx_ = -dzdx
+    ny_ = -dzdy
+    nz_ = np.where(steep, 0.0, 1.0).astype(np.float32)
+    smooth_len = np.sqrt(nx_ * nx_ + ny_ * ny_ + 1.0)
+    wall_len = np.maximum(slope, 1e-9)
+    normal_len = np.where(steep, wall_len, smooth_len)
+    top_normals = np.stack((nx_, ny_, nz_), axis=-1) / normal_len[..., None]
+    top_normals = top_normals.reshape(-1, 3).astype(np.float32)
     normals = [top_normals]
+
+    # Per-cell color: untouched stock vs cut surface, darkened by a baked ambient-occlusion
+    # term (cells that sit below a neighbour, e.g. pocket floors near walls, get darker).
+    top_z = np.float32(snapshot.bounds.top_z)
+    stock_color = np.array((0.52, 0.67, 0.82), dtype=np.float32)
+    cut_color = np.array((0.95, 0.57, 0.20), dtype=np.float32)
+    is_cut = z < top_z - 1e-4
+    padded = np.pad(z, 1, mode="constant", constant_values=-1e9)
+    higher = np.maximum.reduce((padded[1:-1, :-2], padded[1:-1, 2:], padded[:-2, 1:-1], padded[2:, 1:-1]))
+    shade = np.clip(higher - z, 0.0, None)
+    ao = 1.0 - 0.7 * np.clip(shade / (2.0 * res), 0.0, 1.0)
+    base = np.where(is_cut[..., None], cut_color, stock_color)
+    top_colors = (base * ao[..., None]).astype(np.float32).reshape(-1, 3)
+    colors = [top_colors]
 
     bottom_z = np.float32(snapshot.bounds.bottom_z)
     rows, cols = np.nonzero(inside)
@@ -256,6 +280,8 @@ def heightfield_to_mesh(
         offset = len(top)
         vertices.extend((wall_top, wall_bottom))
         normals.extend((wall_normal.astype(np.float32), wall_normal.astype(np.float32)))
+        wall_colors = np.tile(stock_color, (loop_count, 1))
+        colors.extend((wall_colors, wall_colors))
         lower = np.arange(offset, offset + loop_count, dtype=np.int32)
         lower_bottom = np.arange(offset + loop_count, offset + 2 * loop_count, dtype=np.int32)
         upper_next = np.roll(lower, -1)
@@ -268,6 +294,7 @@ def heightfield_to_mesh(
         bottom_offset = top.shape[0] + 2 * loop_count
         vertices.append(bottom)
         normals.append(np.full_like(bottom, (0.0, 0.0, -1.0), dtype=np.float32))
+        colors.append(np.tile(stock_color, (loop_count, 1)))
         fan = np.arange(bottom_offset, bottom_offset + loop_count, dtype=np.int32)
         triangles.append(np.stack((np.full(loop_count - 2, fan[0]), fan[2:], fan[1:-1]), axis=1))
     all_triangles = np.concatenate(triangles, axis=0) if triangles else np.empty((0, 3), dtype=np.int32)
@@ -278,6 +305,7 @@ def heightfield_to_mesh(
         color=color,
         face_count=int(quad.sum()),
         normals=np.concatenate(normals, axis=0).astype(np.float32, copy=False),
+        colors=np.concatenate(colors, axis=0).astype(np.float32, copy=False),
     )
 
 
