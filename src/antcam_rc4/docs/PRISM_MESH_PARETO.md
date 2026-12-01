@@ -1,5 +1,9 @@
 # Hybrid mesh — prototipo XY e Pareto
 
+> **Stato:** in revisione. Il backend usato dalla UI è `smooth_columns`; la scelta definitiva
+> tra `heightfield`, `prism_mesh` e `smooth_columns` è demandata ad ADR-002 (fase 4 di
+> `PLAN_RC4_STABILIZATION.md`).
+
 ![Prism mesh preview](PRISM_MESH_PREVIEW.png)
 
 Generato da:

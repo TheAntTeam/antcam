@@ -1,105 +1,43 @@
 # AntCAM
 
-![PyPI version](https://img.shields.io/pypi/v/antcam.svg)
-
-CNC CAM tools.
+CAM per fresatura CNC pensato per hobbisti, con un livello decisionale AI esplicito:
+**l'AI propone, il kernel geometrico calcola, il validatore decide, l'utente approva.**
 
 * Created by **[The Ant Team](https://github.com/TheAntTeam)**
-  * PyPI: https://pypi.org/user/TheAntTeam/
-* PyPI package: https://pypi.org/project/antcam/
-* Free software: MIT License
+* Free software: MIT License (il kernel geometrico in `src/antcam_rc4/kernel/` è MIT OR Apache-2.0,
+  vedi `kernel/PROVENANCE.md`)
 
-## Features
+## Stato
 
-### Feature Extraction (2.5D CNC - 3-axis)
+Il prodotto attivo è **AntCAM RC4** in [`src/antcam_rc4/`](src/antcam_rc4/README.md):
 
-The feature extractor recognizes the following machining features from STEP files:
+- import STEP e viewer OpenGL;
+- kernel geometrico B-rep in Rust (in-tree, binding PyO3);
+- feature recognition deterministica (fori, tasche, slot, contorni, boss, smussi);
+- primitive toolpath tool-aware, simulazione materiale modulare;
+- knowledge base, calcolatore feed/speed, registro utensili con usura.
 
-| Feature | Type | Description |
-|---|---|---|
-| `step` | `StepFeature` | Horizontal face with open edges (step/shoulder) |
-| `pocket` | `PocketFeature` | Closed horizontal face with surrounding walls |
-| `opening` | `OpeningFeature` | Through-pocket (no bottom face) |
-| `hole_group` | `HoleGroup` | Group of holes with same diameter and depth |
-| `fillet` | `FilletFeature` | Concave cylindrical fillet (corner radius) |
-| `chamfer` | `ChamferFeature` | Inclined planar face between horizontal and vertical faces |
-| `countersunk_hole` | `CountersunkHoleFeature` | Countersunk hole (cylinder + cone) |
-| `slot` | `SlotFeature` | Elongated slot with constant width |
+Visione e direttive: [`CAM_VISION_REPORT.md`](src/antcam_rc4/docs/CAM_VISION_REPORT.md).
+Piano corrente: [`PLAN_RC4_STABILIZATION.md`](src/antcam_rc4/docs/PLAN_RC4_STABILIZATION.md).
 
-### Hole classification
+Le versioni precedenti (package `antcam`, RC1–RC3) sono in [`archive/`](archive/README.md) e non sono più mantenute.
 
-- **Through holes** (`through=True`): no cap face at the bottom — visualized in magenta
-- **Blind holes** (`through=False`): has a planar cap face closing the bottom — visualized in red
-- Holes are grouped by diameter and depth into `HoleGroup` and marked as `tap_candidate`
+## Avvio rapido
 
-### Contour extraction
-
-- **Shadow projection**: orthogonal projection of all accessible faces onto the z-min plane
-- **Perimeter**: outer and inner contours of the projected shadow (orange wires)
-- Through holes are subtracted from the shadow shape
-
-### Model loading
-
-- STEP files via `Model.from_step(path, rx, ry, rz)` with optional Euler rotations
-- Working axis configurable (default: Z+)
-
-## Documentation
-
-* TODO
-
-## Development
-
-To set up for local development:
+Requisiti: [uv](https://docs.astral.sh/uv/), Python 3.13, toolchain Rust ≥ 1.95.
 
 ```bash
-# Clone your fork
-git clone git@github.com:your_username/antcam.git
-cd antcam
-
-# Install in editable mode with live updates
-uv tool install --editable .
+cd src/antcam_rc4
+uv sync                 # crea il venv e compila il kernel (prima volta: qualche minuto)
+uv run antcam-rc4       # UI
+uv run pytest           # test
 ```
 
-This installs the CLI globally but with live updates - any changes you make to the source code are immediately available when you run `antcam`.
+## Struttura del repository
 
-Run tests:
-
-```bash
-uv run pytest
+```text
+src/antcam_rc4/   prodotto attivo (codice, kernel, test, documentazione)
+archive/          versioni legacy, solo consultazione
+.github/          CI (RC4)
+AGENTS.md         istruzioni per gli agenti di sviluppo
 ```
-
-Run quality checks (format, lint, type check, test):
-
-```bash
-just qa
-```
-
-## Viewer Launch
-
-To inspect the extracted features and toolpath overlays later, use the repository launcher instead of running `src/antcam/main_viewer.py` directly.
-
-From VS Code:
-
-- Open Run and Debug.
-- Launch `AntCAM Viewer: Prompt Model` to choose a STEP/STL file.
-- Or launch `AntCAM Viewer: Sample Automatic Plan` to open a ready-made sample with automatic planning enabled.
-- For bundled samples under `tests/data`, you can enter just the filename, for example `flange.step`.
-- Inside the viewer, press `T` to cycle toolpath visibility between `all`, `drilling`, `roughing`, and `finishing`. Use `Shift+T` to cycle backward.
-
-From the terminal:
-
-```powershell
-.venv\Scripts\python.exe run_main_viewer.py tests/data/mounting_spider.step --parameter-mode automatic --tool-library standard_mm --material-profile aluminum --profile-stock-allowance 0.4 --cwd-root
-```
-
-For bundled samples, the launcher also accepts the short form:
-
-```powershell
-.venv\Scripts\python.exe run_main_viewer.py flange.step --parameter-mode automatic --tool-library standard_mm --material-profile aluminum --cwd-root
-```
-
-## Author
-
-AntCAM was created in 2026 by The Ant Team.
-
-Built with [Cookiecutter](https://github.com/cookiecutter/cookiecutter) and the [audreyfeldroy/cookiecutter-pypackage](https://github.com/audreyfeldroy/cookiecutter-pypackage) project template.

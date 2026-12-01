@@ -1,14 +1,11 @@
 {
   "$schema": "https://opencode.ai/config.json",
-  "shell": "cmd.exe",
   "instructions": [
     "AGENTS.md",
-    "src/antcam_rc2/PLAN.md",
-    "src/antcam_rc2/PLAN_FASE_*.md",
-    "src/antcam_rc2/README.md",
-    "src/antcam_rc2/GL_SCENE_FIX.md",
-    "src/antcam_rc2/MOUSE_CONTROLS.md",
-    "src/antcam_rc2/PLAN_PRO_FIXTURE.md"
+    "src/antcam_rc4/README.md",
+    "src/antcam_rc4/docs/CAM_VISION_REPORT.md",
+    "src/antcam_rc4/docs/ADR-*.md",
+    "src/antcam_rc4/docs/PLAN_RC4_STABILIZATION.md"
   ],
   "permission": {
     "bash": {

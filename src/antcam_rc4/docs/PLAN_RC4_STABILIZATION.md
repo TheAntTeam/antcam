@@ -1,6 +1,6 @@
 # Piano RC4 — Stabilizzazione e consolidamento
 
-> Stato: **proposta** (da approvare).
+> Stato: **approvato**; fasi 1–2 completate il 2026-12-01 (vedi §5 *Avanzamento*).
 > Scopo: chiudere i problemi strutturali di RC4 prima di proseguire la roadmap
 > (Fase B — 2.5D CAM di `CAM_VISION_REPORT.md`).
 > Decisione di contesto: **RC4 è l'unico prodotto**; RC1/RC2/RC3 e il package `antcam` legacy
@@ -178,7 +178,7 @@ dopo aver misurato cosa usa AntCAM, con i test del kernel come rete di sicurezza
 
 1.3 **Dipendenze dichiarate**
 - `antcam-solidcraft` come dipendenza di `antcam-rc4` con
-  `[tool.uv.sources] antcam-solidcraft = { path = "bindings/solidcraft-py", editable = true }`
+  `[tool.uv.sources] antcam-solidcraft = { path = "kernel/crates/py", editable = true }`
   (build via maturin, richiede toolchain Rust ≥1.95).
 - `[dependency-groups] dev = ["pytest", "pytest-qt"(opz.), "ruff", "ty", "maturin"]`.
 - `[tool.pytest.ini_options]` in RC4: `testpaths = ["tests"]`, marker `gui`, `kernel`, `slow`, `experimental`.
@@ -324,3 +324,33 @@ Da qui riprende la roadmap: Fase B (selezione facce, stock setup UI, altre strat
 | Build Rust in CI lenta/fragile | Cache cargo, wheel prebuild come artefatto, pin toolchain |
 | Refactor e formattazione mescolati nei diff | Commit separati: snapshot → format → refactor |
 | Scope creep nella Fase 5 | Un solo pezzo, un solo post, nessuna AI: criteri di uscita fissi |
+
+## 5. Avanzamento
+
+### Fase 1 — completata (2026-12-01)
+
+| Passo | Commit | Note |
+|---|---|---|
+| 1.1 snapshot RC4 | `20042c8` | nessun tag legacy: il legacy è conservato in `archive/` (D2) |
+| 1.2 kernel in-tree | `3551959` (import pristine), `447a24c` (`edge_circles`), `17ecdfe` (workspace unico) | binding compila senza modifiche; ~1.060 `cargo test` verdi; inclusi corpus `step-conformance` (CC0) e `step-regressions` |
+| 1.3 dipendenze | `17ecdfe` | `antcam-solidcraft` path source; gruppo `dev`; config pytest/ty; STEP di test in `tests/data/step/` |
+| 1.4 QA baseline | `b30358b` (format), `21028c3` (ty) | ty verde su src/tests/tools; causa principale: protocollo `ToolProfile` con attributi scrivibili; stub `antcam_solidcraft.pyi` |
+| 1.5 CI | `1eca687` | `ci.yml` (ruff, ty, pytest) e `kernel.yml` (cargo test solo su modifiche al kernel); coverage rimossa per ora |
+
+Test Python: 126 passati prima e dopo (124 + 2 del binding, prima raccolti da `bindings/`).
+
+### Fase 2 — completata (2026-12-01)
+
+- Legacy in `archive/` con `git mv` (package `antcam`, RC1–RC3, `tests/`, `docs/`, `pyproject.toml`,
+  `uv.lock`, `CHANGELOG/` della root); `archive/README.md`.
+- Root: nuovo `README.md`, `CONTRIBUTING.md` per RC4, `opencode.json` con istruzioni RC4 e senza
+  `shell: cmd.exe`, `AGENTS.md` aggiornato.
+- Documentazione: `docs/README.md` (indice), `docs/STATUS.md` (unica fonte di stato), §11 della visione
+  rimanda a STATUS, note di stato su `PLAN_WEEK_3_HEIGHTFIELD.md` e `PRISM_MESH_PARETO.md`.
+- **Rimandato alla fase 4**: spostamento dei report di prototipo in `docs/reports/` (insieme ai moduli
+  prototipo di `simulation/`, per non rompere due volte link e percorsi di output degli script).
+
+### Decisioni ancora aperte
+
+D4 (backend simulazione, dopo il benchmark della fase 4), D5 (post di default), D6 (PNG in git),
+D7 (Windows in CI).

@@ -1,5 +1,9 @@
 # Piano settimana 3 — Heightfield simulation 2.5D
 
+> **Stato:** implementato in parte. Il layout file proposto al §3 è superato (vedi
+> `simulation/README.md`); la scelta del backend è rivista in ADR-002 (fase 4 di
+> `PLAN_RC4_STABILIZATION.md`).
+
 > Input: `FeatureGraph` della settimana 2 + `ToolAsset` della Fase 1/2.
 >
 > Obiettivo: simulare la rimozione di materiale 2.5D con una Z-map, produrre

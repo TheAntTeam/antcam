@@ -103,8 +103,9 @@ uv run --project src\antcam_rc4 antcam-sim demo --out simulation_demo.json --png
 
 ## Prossimi passi
 
-1. Migrare il viewer a `antcam_solidcraft` e rimuovere OCP.
-2. Selezione facce/feature dal viewport con `tri_face`.
-3. Stock setup minimo (box + WCS).
-4. Prima operazione 2.5D e preview toolpath.
-5. Collegare knowledge base e calcolatore al decision layer AI.
+Vedi `docs/PLAN_RC4_STABILIZATION.md` (piano corrente) e `docs/STATUS.md` (stato dei moduli):
+
+1. Kernel unico: viewer sul kernel in-tree, feature in UI, rimozione OCP.
+2. Consolidamento della simulazione (ADR-002).
+3. Walking skeleton: STEP → feature → toolpath → simulazione → G-code validato.
+4. Collegare knowledge base e calcolatore al decision layer AI.

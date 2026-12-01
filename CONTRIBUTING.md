@@ -28,13 +28,7 @@ Look through the GitHub issues for features. Anything tagged with "enhancement" 
 
 AntCAM could always use more documentation, whether as part of the official docs, in docstrings, or even on the web in blog posts, articles, and such.
 
-To preview the docs locally:
-
-```sh
-just docs-serve
-```
-
-This starts a local server at http://localhost:8000 with live reload. Edit files in `docs/` or add docstrings to your code (the API reference page is auto-generated).
+Project documentation lives in `src/antcam_rc4/docs/` (Markdown).
 
 ### Submit Feedback
 
@@ -48,7 +42,9 @@ If you are proposing a feature:
 
 ## Get Started!
 
-Ready to contribute? Here's how to set up `antcam` for local development.
+Ready to contribute? Here's how to set up AntCAM (RC4, in `src/antcam_rc4/`) for local development.
+You need [uv](https://docs.astral.sh/uv/), Python 3.13 and a Rust toolchain >= 1.95 (the geometric
+kernel is built from source).
 
 1. Fork the `antcam` repo on GitHub.
 2. Clone your fork locally:
@@ -57,10 +53,10 @@ Ready to contribute? Here's how to set up `antcam` for local development.
    git clone git@github.com:your_name_here/antcam.git
    ```
 
-3. Install your local copy with uv:
+3. Install your local copy with uv (this also builds the kernel binding):
 
    ```sh
-   cd antcam/
+   cd antcam/src/antcam_rc4
    uv sync
    ```
 
@@ -72,16 +68,21 @@ Ready to contribute? Here's how to set up `antcam` for local development.
 
    Now you can make your changes locally.
 
-5. When you're done making changes, check that your changes pass linting and the tests:
+5. When you're done making changes, check that your changes pass formatting, linting, type checking
+   and the tests (from `src/antcam_rc4`):
 
    ```sh
-   just qa
+   uv run ruff format --check .
+   uv run ruff check .
+   uv run ty check
+   QT_QPA_PLATFORM=offscreen uv run pytest
    ```
 
-   Or run the tests alone:
+   If you changed the Rust kernel (`kernel/`), rebuild the binding and run its tests:
 
    ```sh
-   just test
+   uv sync --reinstall-package antcam-solidcraft
+   cd kernel && cargo test --profile ci -p solidcraft-kernel -p solidcraft-geom
    ```
 
 6. Commit your changes and push your branch to GitHub:
@@ -99,44 +100,26 @@ Ready to contribute? Here's how to set up `antcam` for local development.
 Before you submit a pull request, check that it meets these guidelines:
 
 1. The pull request should include tests.
-2. If the pull request adds functionality, the docs should be updated. Put your new functionality into a function with a docstring, and add the feature to the list in README.md.
-3. The pull request should work for Python 3.12, 3.13, and 3.14. Tests run in GitHub Actions on every pull request to the main branch, make sure that the tests pass for all supported Python versions.
+2. If the pull request adds functionality, the docs in `src/antcam_rc4/docs/` should be updated.
+3. The pull request should work on Python 3.13. Tests run in GitHub Actions on every pull request to
+   the main branch.
+4. Changes to the geometric kernel must be marked with `AntCAM:` comments and listed in
+   `src/antcam_rc4/kernel/PROVENANCE.md`.
+5. Code under `archive/` is legacy: do not change it.
 
 ## Tips
 
-To run a subset of tests:
+To run a subset of tests (from `src/antcam_rc4`):
 
 ```sh
-uv run pytest tests/
+uv run pytest tests/test_features.py -k hole
 ```
 
-## Releasing a New Version
+## Releasing
 
-1. **Bump the version** and **write the changelog:**
-   ```bash
-   uv version <version>        # or: uv version --bump minor
-   ```
-   Then write `CHANGELOG/<version>.md`. See previous entries for the format.
-2. **Commit:**
-   ```bash
-   git add pyproject.toml uv.lock CHANGELOG/
-   git commit -m "Release <version>"
-   ```
-3. **Tag and push:**
-   ```bash
-   just tag
-   ```
-   This creates an annotated `v*` tag from the version in `pyproject.toml`
-   and pushes the commit and tag to GitHub.
-4. **Wait for the publish workflow.** The tag triggers `.github/workflows/publish.yml`,
-   which builds the package, generates SLSA provenance attestations, and publishes
-   to PyPI via trusted publishing.
-5. **Create the GitHub Release:**
-   ```bash
-   gh release create v<version> --verify-tag \
-     --title "AntCAM <version>" \
-     --notes-file CHANGELOG/<version>.md
-   ```
+The release process for RC4 (wheels with the compiled kernel, changelog, tags) is not defined yet:
+it is part of the packaging phase of the roadmap. The legacy PyPI flow of the old `antcam` package
+is documented in `archive/root/`.
 
 ## Code of Conduct
 

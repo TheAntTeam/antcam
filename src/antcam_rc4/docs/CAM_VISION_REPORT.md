@@ -618,35 +618,8 @@ Regole:
 
 ## 11. Stato attuale vs target
 
-### Già costruito
-
-- [x] Analisi SolidCraft e decisione kernel unico.
-- [x] Binding PyO3 `antcam_solidcraft` con B-rep, mesh, `tri_face`, faces/edges, reader.
-- [x] Knowledge base SQLite FTS5 con fonti, carte, access filter.
-- [x] Catalogo fonti libere/open, niente Makera.
-- [x] Calcolatore parametrico per tutti i tipi di bit.
-- [x] Export CSV parametrico.
-- [x] Registro utensili con ID fisico, usage, usura, sostituzione.
-- [x] ADR-001 SolidCraft kernel.
-
-### In corso
-
-- [ ] Migrazione viewer/import a SolidCraft.
-- [ ] Rimozione OCP.
-- [ ] Feature selection B-rep.
-- [ ] Parameter sets strutturati.
-
-### Da costruire
-
-- [ ] Feature recognition.
-- [ ] Toolpath engine su B-rep/truck.
-- [ ] Stock heightfield/SDF.
-- [ ] Simulazione integrata.
-- [ ] Post integrato.
-- [ ] AI decision layer.
-- [ ] UI workspace completa.
-- [ ] 4° asse indexed.
-- [ ] Apprendimento da outcome.
+Lo stato dei moduli non è più tracciato qui: vedi **[STATUS.md](STATUS.md)** (unica fonte, aggiornata
+insieme al codice) e il piano corrente [PLAN_RC4_STABILIZATION.md](PLAN_RC4_STABILIZATION.md).
 
 ---
 
