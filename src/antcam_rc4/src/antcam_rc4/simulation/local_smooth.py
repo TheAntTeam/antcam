@@ -65,10 +65,7 @@ class SmoothColumn:
         total = 0.0
         for triangle in _triangles(self.polygon):
             coords = list(triangle.exterior.coords)[:3]
-            zs = [
-                top_by_point.get((round(x, 7), round(y, 7)), self.top_z_min)
-                for x, y in coords
-            ]
+            zs = [top_by_point.get((round(x, 7), round(y, 7)), self.top_z_min) for x, y in coords]
             total += triangle.area * ((sum(zs) / 3.0) - self.z0)
         return max(0.0, total)
 
@@ -122,8 +119,6 @@ class SmoothColumnsResult:
             "remaining_volume_mm3": self.remaining_volume_mm3,
             "removed_volume_mm3": self.removed_volume_mm3,
         }
-
-
 
 
 @dataclass(frozen=True, slots=True)
@@ -247,7 +242,7 @@ def _ordered_polygon(points: list[tuple[float, float]]) -> Polygon | None:
         return None
     cx = sum(point[0] for point in points) / len(points)
     cy = sum(point[1] for point in points) / len(points)
-    points.sort(key=lambda point: (math.atan2(point[1] - cy, point[0] - cx)))
+    points.sort(key=lambda point: math.atan2(point[1] - cy, point[0] - cx))
     polygon = Polygon(points)
     if polygon.is_empty or polygon.area <= 1e-12 or not polygon.is_valid:
         return None
@@ -327,8 +322,6 @@ def _split_at_stock(
         cut.extend(cut_parts)
         stock.extend(stock_parts)
     return cut, stock
-
-
 
 
 def _column_top_from_map(
@@ -469,5 +462,3 @@ def build_smooth_columns(
         removed_sources=tuple(sorted(removed_sources)),
         touched_sources=tuple(sorted(touched_sources)),
     )
-
-

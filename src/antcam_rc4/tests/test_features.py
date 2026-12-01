@@ -168,10 +168,13 @@ def test_non_vertical_hole_is_recognized_and_tagged(tmp_path: Path) -> None:
     ).Shape()
     path = tmp_path / "horizontal_hole.step"
     writer = STEPControl_Writer()
-    assert writer.Transfer(
-        BRepAlgoAPI_Cut(base, cylinder).Shape(),
-        STEPControl_StepModelType.STEPControl_AsIs,
-    ) == IFSelect_RetDone
+    assert (
+        writer.Transfer(
+            BRepAlgoAPI_Cut(base, cylinder).Shape(),
+            STEPControl_StepModelType.STEPControl_AsIs,
+        )
+        == IFSelect_RetDone
+    )
     assert writer.Write(str(path)) == IFSelect_RetDone
 
     body = StepDocument.from_path(str(path)).body(0)
@@ -206,10 +209,13 @@ def test_synthetic_open_pocket(tmp_path: Path) -> None:
     notch = BRepPrimAPI_MakeBox(gp_Pnt(-5, 10, 5), 10, 10, 10).Shape()
     path = tmp_path / "open_pocket.step"
     writer = STEPControl_Writer()
-    assert writer.Transfer(
-        BRepAlgoAPI_Cut(base, notch).Shape(),
-        STEPControl_StepModelType.STEPControl_AsIs,
-    ) == IFSelect_RetDone
+    assert (
+        writer.Transfer(
+            BRepAlgoAPI_Cut(base, notch).Shape(),
+            STEPControl_StepModelType.STEPControl_AsIs,
+        )
+        == IFSelect_RetDone
+    )
     assert writer.Write(str(path)) == IFSelect_RetDone
 
     body = StepDocument.from_path(str(path)).body(0)
@@ -294,6 +300,7 @@ def test_synthetic_pocket_and_slot(tmp_path: Path) -> None:
     assert not not_a_slot.by_kind(FeatureKind.SLOT)
     assert any(pocket.role == "open_pocket" for pocket in not_a_slot.by_kind(FeatureKind.POCKET))
 
+
 def _write_shape(shape, path: Path) -> None:
     from OCP.IFSelect import IFSelect_RetDone
     from OCP.STEPControl import STEPControl_StepModelType, STEPControl_Writer
@@ -364,4 +371,3 @@ def test_synthetic_fillet(tmp_path: Path) -> None:
     assert feature.depth_mm == pytest.approx(2.0, abs=1e-3)
     assert feature.role == "fillet"
     assert feature.confidence >= 0.8
-

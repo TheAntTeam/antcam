@@ -75,9 +75,7 @@ class TubePrism:
 
     @property
     def vertices3d(self) -> tuple[Point3, ...]:
-        return tuple((self.x0, y, z) for y, z in self.triangle) + tuple(
-            (self.x1, y, z) for y, z in self.triangle
-        )
+        return tuple((self.x0, y, z) for y, z in self.triangle) + tuple((self.x1, y, z) for y, z in self.triangle)
 
 
 @dataclass(frozen=True, slots=True)
@@ -108,7 +106,6 @@ class SweptTubeResult:
     @property
     def removed_area_mm2(self) -> float:
         return self.cross_section_area_mm2 - self.remaining_area_mm2
-
 
     @property
     def removed_volume_mm3(self) -> float:

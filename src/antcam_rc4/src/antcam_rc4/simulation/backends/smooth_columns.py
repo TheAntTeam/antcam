@@ -167,14 +167,14 @@ class SmoothColumnsBackend:
         settings = settings or SmoothColumnsSettings()
         moves = tuple(move for move in moves if move.is_cutting)
         segments = [
-            [(move.start[0], move.start[1]), (move.end[0], move.end[1])]
-            for move in moves
-            if move.length_mm > 1e-12
+            [(move.start[0], move.start[1]), (move.end[0], move.end[1])] for move in moves if move.length_mm > 1e-12
         ]
         if segments:
             path = MultiLineString(segments)
         else:
-            path = MultiLineString([[(stock.center_xy[0], stock.center_xy[1]), (stock.center_xy[0], stock.center_xy[1])]])  # noqa: E501
+            path = MultiLineString(
+                [[(stock.center_xy[0], stock.center_xy[1]), (stock.center_xy[0], stock.center_xy[1])]]
+            )  # noqa: E501
         cut_tip_z = min((min(move.start[2], move.end[2]) for move in moves), default=stock.top_z)
         cut_radius = 0.0
         cut_parts = []
@@ -188,9 +188,7 @@ class SmoothColumnsBackend:
             cut_parts.append(segment.buffer(radius, quad_segs=settings.quad_segs))
         cut_region = unary_union(cut_parts) if cut_parts else None
         fine_region = (
-            cut_region.buffer(settings.fine_margin_mm, quad_segs=settings.quad_segs)
-            if cut_region is not None
-            else None
+            cut_region.buffer(settings.fine_margin_mm, quad_segs=settings.quad_segs) if cut_region is not None else None
         )
         # The corridor must cover the whole stock so the demo has a real stock
         # block. Outside the cut envelope the cells stay coarse.
@@ -229,9 +227,7 @@ class SmoothColumnsBackend:
                 ("cut_tip_z_mm", cut_tip_z),
                 ("path_length_mm", float(path.length)),
             ),
-            warnings=(
-                "smooth_columns uses an adaptive local mesh; outside the cut envelope the stock is coarse.",
-            ),
+            warnings=("smooth_columns uses an adaptive local mesh; outside the cut envelope the stock is coarse.",),
         )
 
     @property

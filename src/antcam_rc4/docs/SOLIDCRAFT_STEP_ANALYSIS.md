@@ -429,25 +429,28 @@ class ImportOptions(BaseModel):
     max_triangles: int = 10_000_000
     max_depth: int = 32
 
+
 class StepFace(BaseModel):
     index: int
-    source_id: str | None          # entità STEP / nome XDE
-    surface_kind: str | None       # plane, cylinder, ...
+    source_id: str | None  # entità STEP / nome XDE
+    surface_kind: str | None  # plane, cylinder, ...
     color: tuple[float, float, float] | None
     triangle_start: int
     triangle_count: int
+
 
 class StepBody(BaseModel):
     id: str
     name: str
     product_path: tuple[str, ...]
     occurrence: str | None
-    transform: tuple[float, ...]   # 4x4 column-major
+    transform: tuple[float, ...]  # 4x4 column-major
     mesh: StepMesh
     faces: tuple[StepFace, ...]
     closed: bool
     color: tuple[float, float, float] | None
     warnings: tuple[str, ...]
+
 
 class StepOccurrence(BaseModel):
     id: str
@@ -456,11 +459,13 @@ class StepOccurrence(BaseModel):
     name: str
     transform: tuple[float, ...]
 
+
 class StepProduct(BaseModel):
     id: str
     name: str
     children: tuple[str, ...]
     occurrences: tuple[str, ...]
+
 
 class StepDocument(BaseModel):
     path: str

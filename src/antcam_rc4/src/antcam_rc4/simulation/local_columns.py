@@ -125,9 +125,7 @@ def build_local_columns(
             top = stock_top_z_mm
             kind = "stock"
         if top <= stock_bottom_z_mm + 1e-9:
-            removed.append(
-                ColumnPiece(polygon, stock_bottom_z_mm, stock_bottom_z_mm, cell.index, covered, "removed")
-            )
+            removed.append(ColumnPiece(polygon, stock_bottom_z_mm, stock_bottom_z_mm, cell.index, covered, "removed"))
             return
         piece = ColumnPiece(polygon, stock_bottom_z_mm, top, cell.index, covered, kind)
         columns.append(piece)
@@ -261,12 +259,8 @@ def classify_columns_for_tool(
             continue
         vertices = list(polygon.exterior.coords)[:-1]
         max_distance = max(float(toolpath.distance(Point(x, y))) for x, y in vertices)
-        min_bottom = float(
-            tool.bottom_z(tip_z_mm, np.array([min_distance]), np.array([0.0]))[0]
-        )
-        max_bottom = float(
-            tool.bottom_z(tip_z_mm, np.array([max_distance]), np.array([0.0]))[0]
-        )
+        min_bottom = float(tool.bottom_z(tip_z_mm, np.array([min_distance]), np.array([0.0]))[0])
+        max_bottom = float(tool.bottom_z(tip_z_mm, np.array([max_distance]), np.array([0.0]))[0])
         if max_distance <= radius + tolerance_mm and max_bottom <= column.z0 + tolerance_mm:
             removed.append(column)
         elif min_bottom >= column.z1 - tolerance_mm:

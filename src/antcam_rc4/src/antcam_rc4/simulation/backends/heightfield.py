@@ -402,9 +402,7 @@ class HeightfieldBackend:
         inside = self._inside[ys, xs]
         radial = np.hypot(xx - point[0], yy - point[1])
         material = (
-            (radial <= radius)
-            & inside
-            & (z_local > self._bounds.bottom_z + self._settings.min_material_height_mm)
+            (radial <= radius) & inside & (z_local > self._bounds.bottom_z + self._settings.min_material_height_mm)
         )
         material_area = float(material.sum() * self._cell_area)
         disc_area = math.pi * radius * radius

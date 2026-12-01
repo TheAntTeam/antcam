@@ -75,10 +75,7 @@ def _recognize_cone(
         return []
     height = axial[1] - axial[0]
     radial = max(
-        (
-            norm(radial_component(point, face.origin, face.axis))
-            for point in points
-        ),
+        (norm(radial_component(point, face.origin, face.axis)) for point in points),
         default=0.0,
     )
     if height <= 1e-6 or height > max(radial * 1.2, 2.0):

@@ -118,7 +118,7 @@ class HeightfieldSettings:
     min_resolution_mm: float = 0.02
     stock_top_z_mm: float | None = None
     stock_bottom_z_mm: float | None = None
-    sample_step_factor: float = 0.5       # passo campioni = resolution * factor
+    sample_step_factor: float = 0.5  # passo campioni = resolution * factor
     min_material_height_mm: float = 1e-4
     bottom_clearance_mm: float = 0.0
 
@@ -127,7 +127,7 @@ class HeightfieldSettings:
 class Heightfield:
     origin_xy: tuple[float, float]
     resolution_mm: float
-    z: np.ndarray                       # float32, shape (ny, nx)
+    z: np.ndarray  # float32, shape (ny, nx)
     stock_top_z_mm: float
     stock_bottom_z_mm: float
     cell_area_mm2: float
@@ -186,7 +186,7 @@ class Move:
 ```python
 @dataclass(frozen=True, slots=True)
 class ToolProfile:
-    kind: str                 # flat/ball/bull/vbit/drill
+    kind: str  # flat/ball/bull/vbit/drill
     diameter_mm: float
     corner_radius_mm: float = 0.0
     v_angle_deg: float | None = None
@@ -527,8 +527,7 @@ rimandato.
 Adapter:
 
 ```python
-def profile_from_tool(tool: ToolAsset) -> ToolProfile:
-    ...
+def profile_from_tool(tool: ToolAsset) -> ToolProfile: ...
 ```
 
 - `flat`, `ball`, `bull`, `vbit`, `drill`;

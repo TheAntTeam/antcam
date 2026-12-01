@@ -29,10 +29,7 @@ def test_local_mesh_is_restricted_to_corridor() -> None:
     mesh = _mesh()
     assert mesh.cells
     assert mesh.area_mm2 == pytest.approx(mesh.corridor.area, rel=1e-6)
-    assert all(
-        mesh.corridor.intersection(cell.polygon).area == pytest.approx(cell.area_mm2)
-        for cell in mesh.cells
-    )
+    assert all(mesh.corridor.intersection(cell.polygon).area == pytest.approx(cell.area_mm2) for cell in mesh.cells)
     assert mesh.area_mm2 < 80.0 * 60.0
     assert mesh.fine_cells > 0
     assert any(cell.fine for cell in mesh.cells)
@@ -49,9 +46,7 @@ def test_local_removal_keeps_outside_corridor_untouched() -> None:
     assert all(result.swept.covers(cell.polygon) for cell in result.removed)
     assert all(not result.swept.covers(cell.polygon) for cell in result.partial)
     assert all(cell.polygon.disjoint(result.swept) for cell in result.untouched)
-    assert all(
-        piece.polygon.intersection(result.swept).area <= 1e-7 for piece in result.remaining_pieces
-    )
+    assert all(piece.polygon.intersection(result.swept).area <= 1e-7 for piece in result.remaining_pieces)
     assert result.removed_area_mm2 + result.remaining_area_mm2 == pytest.approx(mesh.area_mm2)
     assert result.removed_area_mm2 == pytest.approx(result.swept.area, rel=1e-6)
     # Outside the corridor there is no mesh, but it remains untouched stock.

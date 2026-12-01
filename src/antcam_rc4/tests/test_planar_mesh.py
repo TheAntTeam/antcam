@@ -59,11 +59,7 @@ def test_tool_sweep_marks_intersecting_cells() -> None:
     assert sorted(cell.index for cell in touch.touched) == [cell.index for cell in touch.touched]
 
     # Every cell intersecting the swept disk is in the reported set.
-    expected = {
-        cell.index
-        for cell in mesh.cells
-        if cell.polygon.intersects(touch.swept_area)
-    }
+    expected = {cell.index for cell in mesh.cells if cell.polygon.intersects(touch.swept_area)}
     assert expected == {cell.index for cell in touch.touched}
 
 
@@ -98,9 +94,6 @@ def test_removal_fully_inside_vs_partial_cells() -> None:
     assert all(cell.polygon.intersects(result.swept_area) for cell in result.partial)
     assert all(not result.swept_area.covers(cell.polygon) for cell in result.partial)
     assert all(cell.polygon.disjoint(result.swept_area) for cell in result.untouched)
-    assert all(
-        piece.polygon.intersection(result.swept_area).area <= 1e-7
-        for piece in result.remaining_pieces
-    )
+    assert all(piece.polygon.intersection(result.swept_area).area <= 1e-7 for piece in result.remaining_pieces)
     assert all(len(piece.polygon.exterior.coords) == 4 for piece in result.remaining_pieces)
     assert result.remaining_area_mm2 + result.removed_area_mm2 == pytest.approx(80.0 * 60.0)

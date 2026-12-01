@@ -28,9 +28,7 @@ def test_flat_local_columns_lower_only_inside_sweep() -> None:
     assert result.columns
     assert result.cut
     assert all(column.z1 == pytest.approx(6.0) for column in result.cut)
-    assert all(
-        column.z1 == pytest.approx(10.0) for column in result.columns if not column.covered
-    )
+    assert all(column.z1 == pytest.approx(10.0) for column in result.columns if not column.covered)
     assert result.removed_volume_mm3 == pytest.approx(result.swept.area * 4.0, rel=1e-6)
     assert result.volume_mm3 < result.initial_volume_mm3
 

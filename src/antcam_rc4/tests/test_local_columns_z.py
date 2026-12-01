@@ -41,17 +41,13 @@ def test_z_plane_at_path_and_refined_layers_above() -> None:
     assert all(column.z0 >= 6.0 for column in result.removed)
     # Clipped upper layers are outside the swept footprint.
     assert all(
-        column.polygon.intersection(result.swept).area <= 1e-7
-        for column in result.columns
-        if column.kind == "clipped"
+        column.polygon.intersection(result.swept).area <= 1e-7 for column in result.columns if column.kind == "clipped"
     )
 
 
 def test_z_refinement_conserves_volume() -> None:
     result = _result()
-    assert result.remaining_volume_mm3 + result.removed_volume_mm3 == pytest.approx(
-        result.initial_volume_mm3, rel=1e-6
-    )
+    assert result.remaining_volume_mm3 + result.removed_volume_mm3 == pytest.approx(result.initial_volume_mm3, rel=1e-6)
     assert result.removed_volume_mm3 > 0.0
     assert result.remaining_volume_mm3 > 0.0
     # Flat tool at Z6: removed volume is the swept footprint for 4 mm of height.

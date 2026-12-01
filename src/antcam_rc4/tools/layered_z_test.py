@@ -60,9 +60,7 @@ def _draw_layer(ax, layer) -> None:
     radius = removal.tool_radius_mm
     for distance in np.linspace(0.0, removal.path.length, 18):
         point = removal.path.interpolate(distance)
-        ax.add_patch(
-            Circle((point.x, point.y), radius, fill=False, edgecolor="#c62828", linewidth=0.7, alpha=0.55)
-        )
+        ax.add_patch(Circle((point.x, point.y), radius, fill=False, edgecolor="#c62828", linewidth=0.7, alpha=0.55))
     ax.plot(*removal.path.xy, color="#b71c1c", linewidth=1.4)
     ax.set_xlim(-1, 81)
     ax.set_ylim(-1, 61)
@@ -113,8 +111,7 @@ def main() -> None:
         fontsize=9,
     )
     fig.suptitle(
-        "Layer-Z reference — ball Ø6, tip Z=8.5 mm\n"
-        "fully covered cells removed, partially covered cells clipped",
+        "Layer-Z reference — ball Ø6, tip Z=8.5 mm\nfully covered cells removed, partially covered cells clipped",
         fontsize=14,
         weight="bold",
     )
@@ -134,8 +131,7 @@ def main() -> None:
             if layer.z1 <= layered.tip_z_mm + 1e-9
         ),
         "area_conserved": all(
-            abs(layer.removed_area_mm2 + layer.remaining_area_mm2 - 80.0 * 60.0) <= 1e-6
-            for layer in layered.layers
+            abs(layer.removed_area_mm2 + layer.remaining_area_mm2 - 80.0 * 60.0) <= 1e-6 for layer in layered.layers
         ),
     }
     OUT_JSON.write_text(json.dumps(report, indent=2), encoding="utf-8")

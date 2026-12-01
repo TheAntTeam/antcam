@@ -119,9 +119,7 @@ def build_z_refined_columns(
         # The base layer below the path is untouched material and supplies the
         # floor at the path Z.
         if tip_z_mm > stock_bottom_z_mm + 1e-9:
-            columns.append(
-                ColumnPiece(cell.polygon, stock_bottom_z_mm, tip_z_mm, cell.index, False, "base")
-            )
+            columns.append(ColumnPiece(cell.polygon, stock_bottom_z_mm, tip_z_mm, cell.index, False, "base"))
         for z0, z1 in zip(levels, levels[1:], strict=False):
             radius = _effective_radius(tool, tip_z_mm, z1)
             if radius <= 1e-9:

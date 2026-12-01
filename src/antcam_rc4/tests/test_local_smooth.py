@@ -35,11 +35,7 @@ def test_flat_smooth_columns_have_no_z_layers() -> None:
     stock = [column for column in result.columns if column.kind == "stock"]
     assert cut and stock
     assert all(column.top_z_min == pytest.approx(6.0) for column in cut)
-    assert all(
-        min(abs(point[2] - 6.0), abs(point[2] - 10.0)) <= 1e-6
-        for column in cut
-        for point in column.top
-    )
+    assert all(min(abs(point[2] - 6.0), abs(point[2] - 10.0)) <= 1e-6 for column in cut for point in column.top)
     assert all(column.top_z_min == pytest.approx(10.0) for column in stock)
     source = {cell.index: cell.polygon for cell in result.mesh.cells}
     for index, original in source.items():

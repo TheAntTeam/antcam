@@ -122,13 +122,10 @@ def main() -> None:
     cut = tuple(column for column in result.columns if column.kind == "cut")
     stock = tuple(column for column in result.columns if column.kind == "stock")
     checks = {
-        "volume_conserved": abs(
-            result.remaining_volume_mm3 + result.removed_volume_mm3 - result.initial_volume_mm3
-        ) <= 1e-6,
+        "volume_conserved": abs(result.remaining_volume_mm3 + result.removed_volume_mm3 - result.initial_volume_mm3)
+        <= 1e-6,
         "continuous_top": all(
-            column.top_z_max - column.top_z_min > 1e-6
-            for column in cut
-            if column.top_z_max < 10.0 - 1e-6
+            column.top_z_max - column.top_z_min > 1e-6 for column in cut if column.top_z_max < 10.0 - 1e-6
         ),
         "top_within_stock": all(column.top_z_max <= 10.0 + 1e-9 for column in cut),
         "no_removed_volume_below_path": all(column.z0 >= 0.0 for column in cut),

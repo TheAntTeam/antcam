@@ -147,9 +147,7 @@ class LocalRemovalResult:
 
     @property
     def remaining_area_mm2(self) -> float:
-        return sum(cell.area_mm2 for cell in self.untouched) + sum(
-            piece.area_mm2 for piece in self.remaining_pieces
-        )
+        return sum(cell.area_mm2 for cell in self.untouched) + sum(piece.area_mm2 for piece in self.remaining_pieces)
 
     def to_dict(self) -> dict[str, Any]:
         return {

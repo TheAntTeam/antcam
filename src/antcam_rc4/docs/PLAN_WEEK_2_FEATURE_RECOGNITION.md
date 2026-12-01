@@ -134,10 +134,12 @@ class FeatureKind(StrEnum):
     FILLET = "fillet"
     FREEFORM = "freeform"
 
+
 class FeatureProvenance(StrEnum):
     DETERMINISTIC = "deterministic"
     USER = "user"
     ML = "ml"
+
 
 class MachiningFeature(BaseModel):
     id: str
@@ -157,10 +159,12 @@ class MachiningFeature(BaseModel):
     evidence: tuple[str, ...]
     warnings: tuple[str, ...]
 
+
 class FeatureRelation(BaseModel):
     parent_id: str
     child_id: str
     kind: Literal["contains", "touches", "coaxial", "overlaps"]
+
 
 class FeatureGraph(BaseModel):
     body_id: str

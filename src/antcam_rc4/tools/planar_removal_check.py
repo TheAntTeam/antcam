@@ -40,9 +40,7 @@ def _patches(cells_or_pieces):
 def _draw_tool(ax, path, radius):
     for distance in np.linspace(0.0, path.length, 18):
         point = path.interpolate(distance)
-        ax.add_patch(
-            Circle((point.x, point.y), radius, fill=False, edgecolor="#c62828", linewidth=0.8, alpha=0.6)
-        )
+        ax.add_patch(Circle((point.x, point.y), radius, fill=False, edgecolor="#c62828", linewidth=0.8, alpha=0.6))
     ax.plot(*path.xy, color="#b71c1c", linewidth=1.6)
 
 
@@ -63,8 +61,7 @@ def main() -> None:
     untouched_ids = {cell.index for cell in result.untouched}
     total_area = 80.0 * 60.0
     checks = {
-        "area_conservation": abs(result.remaining_area_mm2 + result.removed_area_mm2 - total_area)
-        <= 1e-6,
+        "area_conservation": abs(result.remaining_area_mm2 + result.removed_area_mm2 - total_area) <= 1e-6,
         "removed_cells_fully_covered": all(result.swept_area.covers(cell.polygon) for cell in result.removed),
         "partial_cells_not_fully_covered": all(not result.swept_area.covers(cell.polygon) for cell in result.partial),
         "remaining_pieces_outside_swept": all(

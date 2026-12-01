@@ -108,8 +108,6 @@ def _add_prism(
         _add_triangle(positions, triangles, (a0, b1, a1))
 
 
-
-
 def _add_smooth_column(
     positions: list[Point3],
     triangles: list[tuple[int, int, int]],
@@ -122,10 +120,7 @@ def _add_smooth_column(
         return
     top_map = {(round(x, 7), round(y, 7)): z for x, y, z in column.top}
     for triangle in _base_triangles(base):
-        top = [
-            (x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min))
-            for x, y in triangle
-        ]
+        top = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
         bottom = [(x, y, column.z0) for x, y in triangle]
         _add_triangle(positions, triangles, (top[0], top[1], top[2]))
         _add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
@@ -325,10 +320,7 @@ def make_scene(
         meshes = (snapshot_to_mesh(snapshot),)
     tool_mesh = tool_to_mesh(tool, tip, length_mm=tool_length_mm)
     bounds = snapshot.bounds
-    lines = list(
-        LineSegment(start, end, (0.96, 0.62, 0.20, 0.9))
-        for start, end in path_segments
-    )
+    lines = list(LineSegment(start, end, (0.96, 0.62, 0.20, 0.9)) for start, end in path_segments)
     if wireframe:
         if isinstance(snapshot, SmoothMeshSnapshot):
             lines.extend(smooth_wireframe(snapshot))

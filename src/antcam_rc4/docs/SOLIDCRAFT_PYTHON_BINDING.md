@@ -150,14 +150,14 @@ for body in doc.bodies:
     print(body.bbox_min, body.bbox_max)
 
     mesh = body.mesh(tolerance_mm=0.02, angle_deg=2.0)
-    mesh.positions   # np.ndarray (N, 3) float32/float64
-    mesh.normals     # np.ndarray (N, 3)
-    mesh.triangles   # np.ndarray (M, 3) uint32
-    mesh.tri_face    # np.ndarray (M,) uint32
-    mesh.edges       # list[np.ndarray]
+    mesh.positions  # np.ndarray (N, 3) float32/float64
+    mesh.normals  # np.ndarray (N, 3)
+    mesh.triangles  # np.ndarray (M, 3) uint32
+    mesh.tri_face  # np.ndarray (M,) uint32
+    mesh.edges  # list[np.ndarray]
 
-    faces = body.faces()   # index, area, centroid, plane_normal
-    edges = body.edges()   # index, points, mid, length
+    faces = body.faces()  # index, area, centroid, plane_normal
+    edges = body.edges()  # index, points, mid, length
 
     hit = body.nearest_edge((x, y, z), tolerance_mm=0.1)
     inside = body.contains((x, y, z))

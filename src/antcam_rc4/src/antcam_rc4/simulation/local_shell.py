@@ -186,10 +186,7 @@ def _boundary_side_faces(result: LocalColumnsResult) -> tuple[list[ShellFace], l
     faces: list[ShellFace] = []
     vertices: list[Point3] = []
     for candidates in walls.values():
-        t_values = sorted(
-            {round(wall.t0, 6) for wall in candidates}
-            | {round(wall.t1, 6) for wall in candidates}
-        )
+        t_values = sorted({round(wall.t0, 6) for wall in candidates} | {round(wall.t1, 6) for wall in candidates})
         for t0, t1 in zip(t_values, t_values[1:], strict=False):
             if t1 - t0 <= 1e-9:
                 continue
@@ -197,10 +194,7 @@ def _boundary_side_faces(result: LocalColumnsResult) -> tuple[list[ShellFace], l
             covering = [wall for wall in candidates if wall.t0 - 1e-9 <= middle_t <= wall.t1 + 1e-9]
             if not covering:
                 continue
-            z_values = sorted(
-                {round(wall.z0, 6) for wall in covering}
-                | {round(wall.z1, 6) for wall in covering}
-            )
+            z_values = sorted({round(wall.z0, 6) for wall in covering} | {round(wall.z1, 6) for wall in covering})
             for z0, z1 in zip(z_values, z_values[1:], strict=False):
                 if z1 - z0 <= 1e-9:
                     continue
@@ -260,5 +254,3 @@ def build_local_shell(result: LocalColumnsResult) -> LocalShellResult:
         bottom_faces=len(bottom_faces),
         side_faces=len(side_faces),
     )
-
-

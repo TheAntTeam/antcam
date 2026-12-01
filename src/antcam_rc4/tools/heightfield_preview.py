@@ -86,9 +86,7 @@ class PreviewHeightfield:
                 elif kind == "vbit":
                     inside = rr <= radius
                     flat_radius = tip_radius
-                    zb = tip_z + np.maximum(0.0, rr - flat_radius) / math.tan(
-                        math.radians(v_half_angle_deg)
-                    )
+                    zb = tip_z + np.maximum(0.0, rr - flat_radius) / math.tan(math.radians(v_half_angle_deg))
                 else:
                     raise ValueError(kind)
                 target = self.z[ys, xs]

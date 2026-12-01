@@ -326,9 +326,7 @@ def recognize_pockets(
             is_open = True
             for edge_index in (*open_edges, *external_edges):
                 if not any(edge_index in opening.edge_indices for opening in openings):
-                    openings.append(
-                        _Opening((edge_index,), 0.0, 0.0, None, floor.centroid)
-                    )
+                    openings.append(_Opening((edge_index,), 0.0, 0.0, None, floor.centroid))
         open_sides = len(openings)
         opening_width = max((opening.width_mm for opening in openings), default=None)
         opening_direction = next(

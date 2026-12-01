@@ -299,11 +299,7 @@ def build_feature_mesh(
 
     layers: list[PrismLayer] = []
     for z0, z1 in zip(z_levels, z_levels[1:], strict=False):
-        active = [
-            removal
-            for removal in removals
-            if z0 >= removal.z0 - 1e-7 and z1 <= removal.z1 + 1e-7
-        ]
+        active = [removal for removal in removals if z0 >= removal.z0 - 1e-7 and z1 <= removal.z1 + 1e-7]
         removed_union = unary_union([removal.polygon for removal in active]) if active else None
         tags = tuple(sorted({removal.tag for removal in active}))
         prisms: list[Prism] = []

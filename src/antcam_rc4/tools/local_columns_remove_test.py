@@ -74,12 +74,8 @@ def main() -> None:
             column.polygon.distance(path) <= tool.radius_mm for column in selection.removed
         ),
         "touched_kept": all(column in selection.kept_columns for column in selection.clipped),
-        "no_clipping_on_kept": all(
-            column.z0 == 6.0 and column.z1 == 10.0 for column in selection.kept_columns
-        ),
-        "all_columns_classified": len(selection.removed)
-        + len(selection.touched)
-        + len(selection.untouched)
+        "no_clipping_on_kept": all(column.z0 == 6.0 and column.z1 == 10.0 for column in selection.kept_columns),
+        "all_columns_classified": len(selection.removed) + len(selection.touched) + len(selection.untouched)
         == len(columns.columns),
     }
     report = {**selection.to_dict(), "checks": checks}

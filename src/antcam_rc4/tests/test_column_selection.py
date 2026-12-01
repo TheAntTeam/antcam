@@ -41,10 +41,7 @@ def test_fully_covered_columns_are_removed_and_partial_kept() -> None:
     swept = selection.toolpath.buffer(selection.tool_radius_mm)
     assert all(column.polygon.intersects(swept) for column in selection.touched)
     assert selection.clipped
-    assert all(
-        column.polygon.intersection(selection.swept).area <= 1e-7
-        for column in selection.clipped
-    )
+    assert all(column.polygon.intersection(selection.swept).area <= 1e-7 for column in selection.clipped)
     assert all(column.height == pytest.approx(4.0) for column in selection.kept_columns)
     assert selection.removed_volume_mm3 > 0.0
     assert selection.remaining_volume_mm3 > 0.0

@@ -34,9 +34,7 @@ def _patches(cells):
 def _draw_tool(ax, path, radius):
     for distance in np.linspace(0.0, path.length, 18):
         point = path.interpolate(distance)
-        ax.add_patch(
-            Circle((point.x, point.y), radius, fill=False, edgecolor="#c62828", linewidth=0.8, alpha=0.65)
-        )
+        ax.add_patch(Circle((point.x, point.y), radius, fill=False, edgecolor="#c62828", linewidth=0.8, alpha=0.65))
     ax.plot(*path.xy, color="#b71c1c", linewidth=1.8)
 
 

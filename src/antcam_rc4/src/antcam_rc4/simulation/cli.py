@@ -98,9 +98,7 @@ def _render(result: Any, path: Path) -> bool:
             else:
                 colors.append("#9ecae1")
         if polygons:
-            ax.add_collection(
-                PolyCollection(polygons, facecolors=colors, edgecolors="none", linewidths=0.0)
-            )
+            ax.add_collection(PolyCollection(polygons, facecolors=colors, edgecolors="none", linewidths=0.0))
         ax.set_title(
             "AntCAM RC4 - smooth_columns simulation demo\n"
             f"columns {snapshot.element_count} | volume {snapshot.volume_mm3:.1f} mm3"
@@ -115,9 +113,7 @@ def _render(result: Any, path: Path) -> bool:
         polygons = [list(prism.base) for prism in layer.prisms]
         if polygons:
             colors = ["#f4a261" if prism.kind.value == "tri" else "#9ecae1" for prism in layer.prisms]
-            ax.add_collection(
-                PolyCollection(polygons, facecolors=colors, edgecolors="#4a5568", linewidths=0.25)
-            )
+            ax.add_collection(PolyCollection(polygons, facecolors=colors, edgecolors="#4a5568", linewidths=0.25))
         ax.set_title(
             "AntCAM RC4 - PrismMesh simulation demo\n"
             f"layer {layer.z0:.2f}-{layer.z1:.2f} mm | prisms {len(layer.prisms)}"

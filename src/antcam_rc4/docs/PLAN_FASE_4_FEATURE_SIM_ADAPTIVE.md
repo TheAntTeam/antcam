@@ -100,6 +100,7 @@ class FeatureKind(StrEnum):
     FILLET = "fillet"
     FREEFORM = "freeform"
 
+
 class MachiningFeature(BaseModel):
     id: str
     kind: FeatureKind
@@ -244,12 +245,14 @@ class HeightfieldSettings(BaseModel):
     stock_top_z_mm: float
     stock_bottom_z_mm: float
 
+
 class Heightfield:
     origin_xy: tuple[float, float]
     resolution_mm: float
-    z: np.ndarray          # float32, shape (ny, nx)
-    occupied: np.ndarray   # bool, material present?
-    removed: np.ndarray    # bool, material removed?
+    z: np.ndarray  # float32, shape (ny, nx)
+    occupied: np.ndarray  # bool, material present?
+    removed: np.ndarray  # bool, material removed?
+
 
 class RemovalResult(BaseModel):
     removed_cells: int
@@ -385,6 +388,7 @@ class AdaptiveSettings(BaseModel):
     stepover_max_mm: float
     feed_modulation: bool = True
     allow_trochoidal: bool = True
+
 
 class AdaptiveResult(BaseModel):
     strategy: Literal["offset_adapted", "grid_adaptive", "hybrid"]

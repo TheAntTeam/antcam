@@ -41,12 +41,8 @@ def main() -> None:
         if cell.index not in touched_ids
     ]
     touched = [MplPolygon(list(cell.polygon.exterior.coords), closed=True) for cell in touch.touched]
-    ax.add_collection(
-        PatchCollection(untouched, facecolor="#e8eef5", edgecolor="#52606d", linewidth=0.35)
-    )
-    ax.add_collection(
-        PatchCollection(touched, facecolor="#f4a261", edgecolor="#9c4f1f", linewidth=0.55)
-    )
+    ax.add_collection(PatchCollection(untouched, facecolor="#e8eef5", edgecolor="#52606d", linewidth=0.35))
+    ax.add_collection(PatchCollection(touched, facecolor="#f4a261", edgecolor="#9c4f1f", linewidth=0.55))
 
     for distance in np.linspace(0.0, path.length, 18):
         point = path.interpolate(distance)

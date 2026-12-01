@@ -117,18 +117,17 @@ def main() -> None:
     )
 
     checks = {
-        "removed_fully_inside": all(
-            column.polygon.distance(path) <= tool.radius_mm for column in selection.removed
-        ),
+        "removed_fully_inside": all(column.polygon.distance(path) <= tool.radius_mm for column in selection.removed),
         "clipped_outside_tool": all(
-            column.polygon.intersection(selection.swept).area <= 1e-7
-            for column in selection.clipped
+            column.polygon.intersection(selection.swept).area <= 1e-7 for column in selection.clipped
         ),
         "touched_kept": all(column in selection.kept_columns for column in selection.clipped),
         "volume_conserved": abs(
-            selection.remaining_volume_mm3 + selection.removed_volume_mm3
+            selection.remaining_volume_mm3
+            + selection.removed_volume_mm3
             - sum(column.volume_mm3 for column in columns.columns)
-        ) <= 1e-6,
+        )
+        <= 1e-6,
     }
     report = {**selection.to_dict(), "checks": checks}
     OUT_JSON.write_text(json.dumps(report, indent=2), encoding="utf-8")

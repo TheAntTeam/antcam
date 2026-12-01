@@ -59,10 +59,7 @@ class StockBounds:
         return ((self.min_x + self.max_x) * 0.5, (self.min_y + self.max_y) * 0.5)
 
     def contains_xy(self, x: float, y: float, margin: float = 0.0) -> bool:
-        return (
-            self.min_x - margin <= x <= self.max_x + margin
-            and self.min_y - margin <= y <= self.max_y + margin
-        )
+        return self.min_x - margin <= x <= self.max_x + margin and self.min_y - margin <= y <= self.max_y + margin
 
 
 @dataclass(frozen=True, slots=True)

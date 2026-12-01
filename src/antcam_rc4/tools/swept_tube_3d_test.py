@@ -77,9 +77,8 @@ def main() -> None:
         "remaining_outside_tool": all(
             polygon.intersection(result.tool_circle).area <= 1e-7 for polygon in result.remaining_triangles
         ),
-        "prism_volume_matches": abs(
-            sum(prism.volume_mm3 for prism in result.prisms) - result.remaining_volume_mm3
-        ) <= 1e-6,
+        "prism_volume_matches": abs(sum(prism.volume_mm3 for prism in result.prisms) - result.remaining_volume_mm3)
+        <= 1e-6,
         "local_tube_only": result.cross_section_area_mm2 < 200.0,
     }
     report = {**result.to_dict(), "checks": checks}

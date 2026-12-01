@@ -58,9 +58,7 @@ class RevolvedToolProfile:
         elif self.kind == "ball":
             inside = ~outside
             r = radius[inside]
-            result[inside] = tip_z + self.radius_mm - np.sqrt(
-                np.maximum(0.0, self.radius_mm * self.radius_mm - r * r)
-            )
+            result[inside] = tip_z + self.radius_mm - np.sqrt(np.maximum(0.0, self.radius_mm * self.radius_mm - r * r))
         elif self.kind == "bull":
             inside = ~outside
             r = radius[inside]
@@ -69,8 +67,10 @@ class RevolvedToolProfile:
             corner = ~flat
             values = np.full_like(r, tip_z)
             corner_r = r[corner] - flat_radius
-            values[corner] = tip_z + self.corner_radius_mm - np.sqrt(
-                np.maximum(0.0, self.corner_radius_mm * self.corner_radius_mm - corner_r * corner_r)
+            values[corner] = (
+                tip_z
+                + self.corner_radius_mm
+                - np.sqrt(np.maximum(0.0, self.corner_radius_mm * self.corner_radius_mm - corner_r * corner_r))
             )
             result[inside] = values
         elif self.kind == "vbit":

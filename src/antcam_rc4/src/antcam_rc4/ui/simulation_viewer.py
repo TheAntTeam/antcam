@@ -224,14 +224,10 @@ class SimulationViewer(QOpenGLWidget):
                 renderer = self._gl.glGetString(GL_RENDERER)
                 vendor = self._gl.glGetString(GL_VENDOR)
                 self._renderer_name = (
-                    renderer.decode("utf-8", "replace")
-                    if isinstance(renderer, (bytes, bytearray))
-                    else str(renderer)
+                    renderer.decode("utf-8", "replace") if isinstance(renderer, (bytes, bytearray)) else str(renderer)
                 )
                 self._vendor_name = (
-                    vendor.decode("utf-8", "replace")
-                    if isinstance(vendor, (bytes, bytearray))
-                    else str(vendor)
+                    vendor.decode("utf-8", "replace") if isinstance(vendor, (bytes, bytearray)) else str(vendor)
                 )
             except Exception:  # noqa: BLE001
                 pass

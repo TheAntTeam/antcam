@@ -141,12 +141,7 @@ def _edge_axis_range(
 
 def _body_axis_range(graph: FaceGraph, axis: Vec3) -> tuple[float, float]:
     low, high = graph.bbox_min, graph.bbox_max
-    corners = [
-        (x, y, z)
-        for x in (low[0], high[0])
-        for y in (low[1], high[1])
-        for z in (low[2], high[2])
-    ]
+    corners = [(x, y, z) for x in (low[0], high[0]) for y in (low[1], high[1]) for z in (low[2], high[2])]
     values = [dot(corner, axis) for corner in corners]
     return min(values), max(values)
 
@@ -196,8 +191,7 @@ def _cylinder_bbox(
     middle = add(line_point, mul(axis, (axial_min + axial_max) * 0.5))
     half_length = (axial_max - axial_min) * 0.5
     extents = tuple(
-        abs(axis[index]) * half_length
-        + radius * math.sqrt(max(0.0, 1.0 - axis[index] * axis[index]))
+        abs(axis[index]) * half_length + radius * math.sqrt(max(0.0, 1.0 - axis[index] * axis[index]))
         for index in range(3)
     )
     low = tuple(middle[index] - extents[index] for index in range(3))
@@ -227,13 +221,9 @@ def recognize_holes(
         if group.radius * 2.0 < options.min_hole_diameter_mm:
             continue
         vertical = is_axis_vertical(group.axis, options.axis_tolerance())
-        if not vertical and (
-            options.require_vertical_holes or not options.include_non_vertical_holes
-        ):
+        if not vertical and (options.require_vertical_holes or not options.include_non_vertical_holes):
             continue
-        edge_indices = tuple(
-            sorted({edge_index for face in group.faces for edge_index in face.edges})
-        )
+        edge_indices = tuple(sorted({edge_index for face in group.faces for edge_index in face.edges}))
         axial_range = _edge_axis_range(edge_indices, topology, group.axis, group.line_point)
         if axial_range is None:
             continue

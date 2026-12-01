@@ -117,15 +117,11 @@ def main() -> None:
     checks = {
         "z_plane_at_path": result.z_levels[0] == tip_z,
         "refined_above": len(result.z_levels) > 2,
-        "volume_conserved": abs(
-            result.remaining_volume_mm3 + result.removed_volume_mm3 - result.initial_volume_mm3
-        ) <= 1e-6,
+        "volume_conserved": abs(result.remaining_volume_mm3 + result.removed_volume_mm3 - result.initial_volume_mm3)
+        <= 1e-6,
         "removed_above_path": all(column.z0 >= tip_z - 1e-9 for column in result.removed),
         "clipped_outside_tool": all(
-            column.polygon.intersection(
-                path.buffer(_effective_radius(tool, tip_z, column.z1))
-            ).area
-            <= 1e-4
+            column.polygon.intersection(path.buffer(_effective_radius(tool, tip_z, column.z1))).area <= 1e-4
             for column in result.columns
             if column.kind == "clipped"
         ),

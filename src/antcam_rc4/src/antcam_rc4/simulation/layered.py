@@ -56,11 +56,7 @@ class LayeredRemoval:
 
     @property
     def touched_layers(self) -> tuple[LayerRemoval, ...]:
-        return tuple(
-            layer
-            for layer in self.layers
-            if layer.removal.removed or layer.removal.partial
-        )
+        return tuple(layer for layer in self.layers if layer.removal.removed or layer.removal.partial)
 
     def to_dict(self) -> dict:
         return {

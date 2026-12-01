@@ -246,9 +246,7 @@ def _draw_cell_inset(ax, boundary: list[BoundaryLeaf]) -> None:
         for leaf in boundary
         if leaf.cell.size <= MIN_SIZE + 1e-6
         and len(leaf.triangles) == 4
-        and Point(leaf.cell.x0 + leaf.cell.size * 0.5, leaf.cell.y0 + leaf.cell.size * 0.5).distance(
-            Point(80.0, 50.0)
-        )
+        and Point(leaf.cell.x0 + leaf.cell.size * 0.5, leaf.cell.y0 + leaf.cell.size * 0.5).distance(Point(80.0, 50.0))
         < 12.0
     ]
     if not candidates:
@@ -256,10 +254,7 @@ def _draw_cell_inset(ax, boundary: list[BoundaryLeaf]) -> None:
     leaf = candidates[0] if candidates else boundary[0]
     x0, y0 = leaf.cell.x0, leaf.cell.y0
     size = leaf.cell.size
-    local_triangles = [
-        Polygon([(x - x0, y - y0) for x, y in triangle.exterior.coords])
-        for triangle in leaf.triangles
-    ]
+    local_triangles = [Polygon([(x - x0, y - y0) for x, y in triangle.exterior.coords]) for triangle in leaf.triangles]
     palette = ("#f4a261", "#e76f51", "#2a9d8f", "#e9c46a", "#8ab17d", "#457b9d")
     for index, triangle in enumerate(local_triangles):
         _add_prism(ax, triangle, 0.0, 1.6, palette[index % len(palette)])

@@ -28,10 +28,7 @@ def test_swept_tube_is_local_and_removes_inner_cylinder() -> None:
     assert all(result.corridor.intersection(cell.polygon).area == pytest.approx(cell.area_mm2) for cell in result.cells)
     assert all(result.tool_circle.covers(cell.polygon) for cell in result.removed)
     assert all(not result.tool_circle.covers(cell.polygon) for cell in result.partial)
-    assert all(
-        polygon.intersection(result.tool_circle).area <= 1e-7
-        for polygon in result.remaining_triangles
-    )
+    assert all(polygon.intersection(result.tool_circle).area <= 1e-7 for polygon in result.remaining_triangles)
     assert result.cross_section_area_mm2 == pytest.approx(result.corridor.area, rel=1e-6)
     assert result.removed_area_mm2 + result.remaining_area_mm2 == pytest.approx(result.corridor.area)
     assert result.removed_area_mm2 == pytest.approx(math.pi * 3.0 * 3.0, rel=2e-3)

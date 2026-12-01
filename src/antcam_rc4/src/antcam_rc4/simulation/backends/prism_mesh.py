@@ -163,9 +163,7 @@ class PrismMeshBackend:
             overlap = polygon.intersection(triangle)
             if overlap.is_empty:
                 continue
-            if abs(overlap.area - triangle.area) <= max(
-                self._settings.min_triangle_area_mm2, triangle.area * 1e-4
-            ):
+            if abs(overlap.area - triangle.area) <= max(self._settings.min_triangle_area_mm2, triangle.area * 1e-4):
                 triangles.append(triangle)
         return tuple(triangles)
 

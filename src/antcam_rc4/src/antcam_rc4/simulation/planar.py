@@ -168,9 +168,11 @@ class PlanarRemovalResult:
 
     @property
     def removed_area_mm2(self) -> float:
-        return sum(cell.width * cell.height for cell in self.removed) + sum(
-            cell.width * cell.height for cell in self.partial
-        ) - sum(piece.area_mm2 for piece in self.remaining_pieces)
+        return (
+            sum(cell.width * cell.height for cell in self.removed)
+            + sum(cell.width * cell.height for cell in self.partial)
+            - sum(piece.area_mm2 for piece in self.remaining_pieces)
+        )
 
     @property
     def remaining_area_mm2(self) -> float:
@@ -301,10 +303,7 @@ def _subdivide(
         )
     # Indices are assigned after traversal; sort spatially for stable reports.
     result.sort(key=lambda cell: (cell.y0, cell.x0, cell.size))
-    return [
-        PlanarCell(index, cell.x0, cell.y0, cell.x1, cell.y1, cell.depth)
-        for index, cell in enumerate(result)
-    ]
+    return [PlanarCell(index, cell.x0, cell.y0, cell.x1, cell.y1, cell.depth) for index, cell in enumerate(result)]
 
 
 def build_planar_mesh(

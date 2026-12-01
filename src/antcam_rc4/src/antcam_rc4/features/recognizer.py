@@ -263,9 +263,7 @@ def _relations(features: tuple[MachiningFeature, ...]) -> tuple[FeatureRelation,
             for planar in by_face.get(face_index, ()):
                 add(planar, contour, "contains", "contour lies on planar face")
 
-    pockets = tuple(
-        feature for feature in features if feature.kind in {FeatureKind.POCKET, FeatureKind.SLOT}
-    )
+    pockets = tuple(feature for feature in features if feature.kind in {FeatureKind.POCKET, FeatureKind.SLOT})
     contours = tuple(feature for feature in features if feature.kind is FeatureKind.CONTOUR)
     for pocket in pockets:
         floor_index = pocket.face_indices[0] if pocket.face_indices else None
@@ -286,8 +284,7 @@ def _relations(features: tuple[MachiningFeature, ...]) -> tuple[FeatureRelation,
 
 def _contains(parent_min: Vec3, parent_max: Vec3, child_min: Vec3, child_max: Vec3) -> bool:
     return all(
-        parent_min[axis] - 1e-6 <= child_min[axis] and child_max[axis] <= parent_max[axis] + 1e-6
-        for axis in range(3)
+        parent_min[axis] - 1e-6 <= child_min[axis] and child_max[axis] <= parent_max[axis] + 1e-6 for axis in range(3)
     )
 
 

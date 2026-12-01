@@ -59,23 +59,17 @@ def main() -> None:
         "checks": {
             "mesh_area_matches_corridor": abs(mesh.area_mm2 - mesh.corridor.area) <= 1e-6,
             "all_cells_inside_corridor": all(
-                abs(mesh.corridor.intersection(cell.polygon).area - cell.area_mm2) <= 1e-7
-                for cell in mesh.cells
+                abs(mesh.corridor.intersection(cell.polygon).area - cell.area_mm2) <= 1e-7 for cell in mesh.cells
             ),
             "removed_cells_covered": all(
-                mesh.corridor.covers(cell.polygon) and removal.swept.covers(cell.polygon)
-                for cell in removal.removed
+                mesh.corridor.covers(cell.polygon) and removal.swept.covers(cell.polygon) for cell in removal.removed
             ),
-            "partial_cells_not_covered": all(
-                not removal.swept.covers(cell.polygon) for cell in removal.partial
-            ),
+            "partial_cells_not_covered": all(not removal.swept.covers(cell.polygon) for cell in removal.partial),
             "remaining_pieces_outside_swept": all(
-                piece.polygon.intersection(removal.swept).area <= 1e-7
-                for piece in removal.remaining_pieces
+                piece.polygon.intersection(removal.swept).area <= 1e-7 for piece in removal.remaining_pieces
             ),
-            "area_conserved_in_corridor": abs(
-                removal.removed_area_mm2 + removal.remaining_area_mm2 - mesh.area_mm2
-            ) <= 1e-6,
+            "area_conserved_in_corridor": abs(removal.removed_area_mm2 + removal.remaining_area_mm2 - mesh.area_mm2)
+            <= 1e-6,
         },
     }
 
@@ -104,9 +98,7 @@ def main() -> None:
     ax_before.add_collection(
         PatchCollection(_patches(coarse), facecolor="#9ecae1", edgecolor="#52606d", linewidth=0.35)
     )
-    ax_before.add_collection(
-        PatchCollection(_patches(fine), facecolor="#e8eef5", edgecolor="#52606d", linewidth=0.35)
-    )
+    ax_before.add_collection(PatchCollection(_patches(fine), facecolor="#e8eef5", edgecolor="#52606d", linewidth=0.35))
     _draw_path(ax_before, path, tool_radius)
     ax_before.set_title("before: local corridor only")
 

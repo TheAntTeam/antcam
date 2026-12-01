@@ -72,10 +72,7 @@ def main() -> None:
 
     fig, (ax_mesh, ax_hist) = plt.subplots(1, 2, figsize=(15, 7), gridspec_kw={"width_ratios": [2.2, 1.0]})
 
-    touched_patches = [
-        MplPolygon(list(cell.polygon.exterior.coords), closed=True)
-        for cell in touch.touched
-    ]
+    touched_patches = [MplPolygon(list(cell.polygon.exterior.coords), closed=True) for cell in touch.touched]
     untouched_patches = [
         MplPolygon(list(cell.polygon.exterior.coords), closed=True)
         for cell in mesh.cells

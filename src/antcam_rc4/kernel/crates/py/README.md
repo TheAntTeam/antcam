@@ -71,8 +71,8 @@ for body in doc.bodies:
     # listing veloce: niente fitting esatto dei cerchi
     fast = body.edges(include_circles=False)
 
-    print(mesh.edge_faces)          # facce per edge
-    print(mesh.face_edges(0))       # edge che delimitano la faccia 0
+    print(mesh.edge_faces)  # facce per edge
+    print(mesh.face_edges(0))  # edge che delimitano la faccia 0
 
     # una tessellazione per facce + edge + adiacenza (cache per tolleranza)
     topo = body.topology()

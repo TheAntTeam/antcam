@@ -92,9 +92,8 @@ def main() -> None:
     checks = {
         "z_plane_at_path": result.z_levels[0] == 6.0,
         "above_layers_refined": len(result.z_levels) > 2,
-        "volume_conserved": abs(
-            result.remaining_volume_mm3 + result.removed_volume_mm3 - result.initial_volume_mm3
-        ) <= 1e-6,
+        "volume_conserved": abs(result.remaining_volume_mm3 + result.removed_volume_mm3 - result.initial_volume_mm3)
+        <= 1e-6,
         "removed_only_above_path": all(column.z0 >= 6.0 - 1e-9 for column in result.removed),
         "clipped_outside_tool": all(
             column.polygon.intersection(result.swept).area <= 1e-7
