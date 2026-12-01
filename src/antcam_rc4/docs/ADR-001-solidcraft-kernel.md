@@ -1,6 +1,7 @@
 # ADR-001 — SolidCraft come kernel geometrico unico, OCP rimosso
 
-- Stato: **accettato** (decisione RC4)
+- Stato: **accettato e attuato** (decisione RC4; rimozione OCP completata il 2026-12-01, fase 3 di
+  `PLAN_RC4_STABILIZATION.md`; benchmark in `reports/kernel/STEP_IMPORT_BENCH.md`)
 - Data: 2026-11-01
 - Contesto: AntCAM RC4, import STEP, B-rep, mesh con face ID, futura pipeline CAM
 
@@ -213,15 +214,15 @@ Nessun `import OCP` deve restare in RC4.
 
 ## 7. Criteri di accettazione
 
-- [ ] RC4 importa STEP senza OCP.
-- [ ] Nessun `import OCP` nel codice RC4.
-- [ ] Mesh con `tri_face` e face/edge ID usata dal viewport.
+- [x] RC4 importa STEP senza OCP (`geometry/`).
+- [x] Nessun `import OCP` nel codice RC4 (`tests/test_no_opencascade.py`; solo tool dev opzionali in `tools/`).
+- [x] Mesh con `tri_face` e face/edge ID usata dal viewport (evidenziazione feature).
 - [ ] Picking faccia → `FaceRef` B-rep.
 - [ ] Toolpath 2.5D generato su geometria importata.
-- [ ] Test su `bottle_opener`, `flange`, `mounting_spider`, `plate_100_holes`.
+- [x] Test su `bottle_opener`, `flange`, `mounting_spider` (Python) e `plate_100_holes` (kernel Rust).
 - [ ] Wheel Windows + Linux.
-- [ ] Dimensione runtime senza OCP/VTK.
-- [ ] Documentazione bootstrap e licenze.
+- [x] Dimensione runtime senza OCP/VTK (venv da ~2,0 GB a ~0,9 GB incluse le dipendenze dev).
+- [x] Documentazione bootstrap e licenze (`kernel/PROVENANCE.md`, `kernel/THIRD-PARTY.md`).
 
 ---
 

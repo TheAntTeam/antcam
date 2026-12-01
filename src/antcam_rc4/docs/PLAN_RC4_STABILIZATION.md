@@ -1,6 +1,6 @@
 # Piano RC4 — Stabilizzazione e consolidamento
 
-> Stato: **approvato**; fasi 1–2 completate il 2026-12-01 (vedi §5 *Avanzamento*).
+> Stato: **approvato**; fasi 1–3 completate il 2026-12-01 (vedi §5 *Avanzamento*).
 > Scopo: chiudere i problemi strutturali di RC4 prima di proseguire la roadmap
 > (Fase B — 2.5D CAM di `CAM_VISION_REPORT.md`).
 > Decisione di contesto: **RC4 è l'unico prodotto**; RC1/RC2/RC3 e il package `antcam` legacy
@@ -349,6 +349,22 @@ Test Python: 126 passati prima e dopo (124 + 2 del binding, prima raccolti da `b
   rimanda a STATUS, note di stato su `PLAN_WEEK_3_HEIGHTFIELD.md` e `PRISM_MESH_PARETO.md`.
 - **Rimandato alla fase 4**: spostamento dei report di prototipo in `docs/reports/` (insieme ai moduli
   prototipo di `simulation/`, per non rompere due volte link e percorsi di output degli script).
+
+### Fase 3 — completata (2026-12-01)
+
+- 3.1 corpus: 8 pezzi sintetici in `tests/data/step/synthetic/` generati una volta da
+  `tools/make_step_corpus.py` (OCP solo come tool dev opzionale) + 4 pezzi reali; i test non generano
+  più STEP a runtime.
+- 3.2 `geometry/`: `load_step` → `PartModel`/`PartBody` (handle B-rep, mesh, `tri_face`, spigoli,
+  progresso via `StepDocumentReader`); `part.py` con `analyze_part` (import + feature per body).
+- 3.3 viewer sul kernel: spigoli B-rep, polygon offset, evidenziazione per face id; worker con progresso.
+- 3.4 pannello Features: gruppi per tipo, descrizione (`features/describe.py`), confidenza, evidenze nel
+  tooltip; selezione → facce evidenziate sul pezzo. Picking dal viewport rimandato alla roadmap B.
+- 3.5 OCP rimosso da codice, dipendenze e lock; `tests/test_no_opencascade.py` come guardia;
+  `matplotlib` reso esplicito (extra `plots`, gruppo dev) perché prima arrivava solo via OCP.
+- Benchmark (`reports/kernel/STEP_IMPORT_BENCH.md`): 0 errori su 30 file, kernel 6,3 s contro 86,3 s di OCP;
+  follow-up sulla densità della mesh del kernel su cilindri e piani.
+- Uscita: 136 test, ruff/ty verdi, venv da ~2,0 a ~0,9 GB.
 
 ### Decisioni ancora aperte
 

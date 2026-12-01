@@ -12,7 +12,8 @@ Questo file è caricato automaticamente dall'agente (opencode / pi).
 - La root del repository non è un package Python: contiene solo README, licenze, CI e config dell'agente.
 - Mappa di RC4:
   - codice: `src/antcam_rc4/src/antcam_rc4/`
-    - `step_import.py` — import STEP attuale (OCP, **in dismissione**, vedi ADR-001 e piano fase 3)
+    - `geometry/` — unico accesso al kernel per l'import: `load_step` → `PartModel`/`PartBody` (B-rep + mesh + `tri_face`)
+    - `part.py` — servizio `analyze_part`: import + feature recognition per body
     - `features/` — feature recognition deterministica da topologia B-rep
     - `toolpath/` — capability utensile, clearing, ordering, trocoidale, rest, finishing, engagement
     - `simulation/` — simulazione materiale con backend pluggable (`contracts.py`, `registry.py`)
@@ -46,8 +47,10 @@ Se un documento è in contraddizione con il codice, segnalalo all'utente invece 
 
 ## 3. Direttive architetturali (non negoziabili)
 
-- **Kernel unico**: il B-rep del kernel in-tree (`antcam_solidcraft`) è la verità geometrica. **Non aggiungere
-  nuovo codice che dipende da OCP/cadquery**; l'uso esistente in `step_import.py` e nei test va solo migrato.
+- **Kernel unico**: il B-rep del kernel in-tree (`antcam_solidcraft`) è la verità geometrica. **OpenCascade
+  (OCP/cadquery) è vietato** nel codice e nelle dipendenze (guardia: `tests/test_no_opencascade.py`); unica
+  eccezione gli script dev opzionali `tools/make_step_corpus.py` e `tools/step_import_bench.py --ocp`.
+- I test leggono STEP versionati in `tests/data/step/`: non generare geometria a runtime.
 - **Core ↔ UI separati**: nessun modulo fuori da `ui/` importa `PySide6` (nemmeno con import lazy).
   Le CLI del core non aprono finestre: l'eventuale viewer va lanciato da un entry point UI.
 - **Determinismo**: stessi input → stesso output; i risultati espongono `fingerprint()` dove previsto.

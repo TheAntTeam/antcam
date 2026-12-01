@@ -32,6 +32,7 @@ Stato dei moduli: **[STATUS.md](STATUS.md)**.
 | [OPEN_SOURCE_CAM_LANDSCAPE.md](OPEN_SOURCE_CAM_LANDSCAPE.md), [OPEN_SOURCE_CAM_LESSONS.md](OPEN_SOURCE_CAM_LESSONS.md) | panorama CAM open source e lezioni |
 | [STATE_OF_THE_ART_CHECK.md](STATE_OF_THE_ART_CHECK.md) | verifica stato dell'arte |
 | [PRISM_MESH_PARETO.md](PRISM_MESH_PARETO.md) | Pareto delle rappresentazioni di stock (in revisione con ADR-002) |
+| [reports/kernel/STEP_IMPORT_BENCH.md](reports/kernel/STEP_IMPORT_BENCH.md) | benchmark import STEP kernel vs OpenCascade (prima della rimozione) |
 
 ## Report di prototipi e demo (simulazione)
 

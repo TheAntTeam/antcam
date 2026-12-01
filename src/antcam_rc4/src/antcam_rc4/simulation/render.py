@@ -1,6 +1,6 @@
 """Pure simulation rendering models and snapshot converters.
 
-This module has no OCP dependency and no STEP import. It converts a
+This module has no kernel dependency and no STEP import. It converts a
 ``PrismMeshSnapshot`` into plain triangle meshes and path lines for a standalone
 OpenGL viewer.
 """

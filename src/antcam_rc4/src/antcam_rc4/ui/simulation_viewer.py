@@ -1,6 +1,6 @@
 """Standalone OpenGL viewer for PrismMesh simulation playback.
 
-No OCP and no STEP import: it consumes only ``RenderScene`` objects produced by
+No kernel and no STEP import: it consumes only ``RenderScene`` objects produced by
 ``antcam_rc4.simulation.render``.
 """
 

@@ -7,11 +7,11 @@ su cui costruire il CAM.
 ## Cosa fa oggi
 
 - Apre file `.step` / `.stp` da file dialog, drag & drop o argomento CLI.
-- Import STEP e visualizzazione in viewport OpenGL 3.3.
-- **Binding PyO3 del kernel SolidCraft** (`antcam_solidcraft`) con B-rep, mesh,
-  `tri_face`, `faces()`, `edges()`, reader incrementale.
-- **Feature recognition deterministica** (`features/`): facce planari, contorni,
-  fori, tasche e slot con confidenza, evidenze e warning.
+- **Import STEP sul kernel in-tree** (`geometry/`, binding `antcam_solidcraft`): B-rep come verità,
+  mesh di display con `tri_face`, spigoli B-rep, import incrementale con progresso.
+- **Feature recognition deterministica** (`features/`, `part.py`): facce planari, contorni,
+  fori, tasche, slot, boss, smussi, raccordi con confidenza, evidenze e warning; elencate
+  nella UI ed evidenziate sul pezzo selezionandole.
 - **Knowledge base** locale con fonti, carte e ricerca FTS5 (`antcam-kb`).
 - **Calcolatore parametrico** per tutti i tipi di bit, con export CSV (`antcam-calc`).
 - **Registro utensili** con ID fisico, storico ore/lavoro, usura e raccomandazione
@@ -22,8 +22,7 @@ su cui costruire il CAM.
 - **Playback 3D nella UI principale**: tab `Simulation`, utensili demo, slider
   temporale e viewer OpenGL.
 
-Il viewer RC4 usa ancora OCP per l'import: la migrazione a SolidCraft come kernel
-unico è decisa (ADR-001) ed è in corso.
+OpenCascade non è più usato (ADR-001): un solo B-rep per import, display, feature e CAM.
 
 Il kernel geometrico è **codice AntCAM in-tree** (`kernel/`, derivato da SolidCraft v0.22.1,
 vedi `kernel/PROVENANCE.md`): `uv sync` compila il binding `antcam_solidcraft` con maturin.
@@ -59,7 +58,8 @@ uv run antcam-rc4 path/to/part.step
 ```text
 src/antcam_rc4/
 ├── src/antcam_rc4/
-│   ├── step_import.py       # import STEP attuale (OCP)
+│   ├── geometry/            # import STEP sul kernel: PartModel/PartBody, mesh + tri_face
+│   ├── part.py              # servizio: import + feature recognition per body
 │   ├── knowledge/           # fonti, carte, SQLite FTS5, CLI antcam-kb
 │   ├── calculators/         # formule parametriche, preset, CSV, CLI antcam-calc
 │   ├── features/            # feature recognition deterministica da topologia B-rep
@@ -80,10 +80,11 @@ src/antcam_rc4/
 
 ## Scelte tecniche
 
-- **OCP 7/8 compatibile**: usa `TopoDS.Face_s` se presente, altrimenti `TopoDS.Face`.
-- **Nessuna dipendenza dalla RC2/RC3**: import STEP e viewer sono autonomi.
+- **Kernel unico**: nessuna dipendenza da OpenCascade; un test di guardia lo verifica.
 - **Flat shading**: adatto a un CAD, evita normals smooth che arrotondano gli spigoli.
-- **Thread di import**: un file STEP grande non blocca il loop Qt.
+- **Thread di import**: lettura, tessellazione e feature recognition non bloccano il loop Qt.
+- **Face ID**: ogni triangolo della mesh porta la faccia B-rep (`tri_face`); feature e selezione
+  usano gli stessi indici della topologia.
 
 ## Tool aggiuntivi
 
@@ -105,7 +106,6 @@ uv run --project src\antcam_rc4 antcam-sim demo --out simulation_demo.json --png
 
 Vedi `docs/PLAN_RC4_STABILIZATION.md` (piano corrente) e `docs/STATUS.md` (stato dei moduli):
 
-1. Kernel unico: viewer sul kernel in-tree, feature in UI, rimozione OCP.
-2. Consolidamento della simulazione (ADR-002).
-3. Walking skeleton: STEP → feature → toolpath → simulazione → G-code validato.
-4. Collegare knowledge base e calcolatore al decision layer AI.
+1. Consolidamento della simulazione (ADR-002).
+2. Walking skeleton: STEP → feature → toolpath → simulazione → G-code validato.
+3. Collegare knowledge base e calcolatore al decision layer AI.
