@@ -14,6 +14,7 @@ dependencies = [
     "PySide6>=6.6",
     "cadquery-ocp>=7.7",
     "shapely>=2",
+    "antcam-solidcraft",
 ]
 
 [project.scripts]
@@ -25,6 +26,13 @@ antcam-sim = "antcam_rc4.simulation.cli:main"
 
 [project.optional-dependencies]
 knowledge = ["pypdf>=5"]
+
+[dependency-groups]
+dev = [
+    "pytest>=8",
+    "ruff>=0.17",
+    "ty>=0.0.115",
+]
 
 [tool.hatch.version]
 path = "src/antcam_rc4/__init__.py"
@@ -41,3 +49,25 @@ select = ["E", "W", "F", "I", "B", "UP"]
 
 [tool.uv]
 package = true
+
+[tool.uv.sources]
+# Geometric kernel binding, built from the in-tree Rust workspace (requires Rust >= 1.95).
+antcam-solidcraft = { path = "kernel/crates/py", editable = true }
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+markers = [
+    "gui: needs Qt/OpenGL (run with QT_QPA_PLATFORM=offscreen when headless)",
+    "slow: takes more than a few seconds",
+]
+
+[tool.ty.src]
+include = ["src", "tests", "tools"]
+
+# TODO(PLAN_RC4_STABILIZATION fase 3): remove with the OCP importer.
+[[tool.ty.overrides]]
+include = ["src/antcam_rc4/step_import.py"]
+
+[tool.ty.overrides.rules]
+missing-module-member = "ignore"
+missing-attribute = "ignore"

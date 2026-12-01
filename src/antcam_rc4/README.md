@@ -25,17 +25,15 @@ su cui costruire il CAM.
 Il viewer RC4 usa ancora OCP per l'import: la migrazione a SolidCraft come kernel
 unico è decisa (ADR-001) ed è in corso.
 
-Il checkout `third_party/solidcraft` richiede la patch locale `edge_circles()`
-(vedi `bindings/solidcraft-py/README.md`):
-
-```bat
-python tools\apply_solidcraft_patches.py
-```
+Il kernel geometrico è **codice AntCAM in-tree** (`kernel/`, derivato da SolidCraft v0.22.1,
+vedi `kernel/PROVENANCE.md`): `uv sync` compila il binding `antcam_solidcraft` con maturin.
+Serve una toolchain Rust ≥ 1.95.
 
 ## Avvio
 
 ```bash
 cd src/antcam_rc4
+uv sync            # crea il venv e compila il kernel (prima volta: qualche minuto)
 uv run antcam-rc4
 ```
 
@@ -65,13 +63,17 @@ src/antcam_rc4/
 │   ├── knowledge/           # fonti, carte, SQLite FTS5, CLI antcam-kb
 │   ├── calculators/         # formule parametriche, preset, CSV, CLI antcam-calc
 │   ├── features/            # feature recognition deterministica da topologia B-rep
+│   ├── toolpath/            # capability, clearing, ordering, trocoidale, rest, finishing
 │   ├── simulation/          # backend modulari: heightfield, futuri mesh/prismi
 │   ├── tooling/             # registro utensili, usura, sostituzione, CLI antcam-tool
 │   ├── ui/                  # camera, main window, viewer
 │   └── __main__.py
-├── bindings/solidcraft-py/  # binding PyO3 del kernel SolidCraft
-├── third_party/patches/     # patch locali al checkout SolidCraft
-├── tools/                   # script bootstrap patch
+├── kernel/                  # kernel geometrico Rust (workspace Cargo, ex SolidCraft)
+│   ├── crates/kernel, geom  # B-rep, STEP, tessellazione, misure
+│   ├── crates/py            # binding PyO3 `antcam_solidcraft`
+│   ├── vendor/              # crate truck con fix locali
+│   └── PROVENANCE.md        # origine, licenze, modifiche AntCAM
+├── tools/                   # prototipi, preview, utility
 ├── docs/                    # analisi SolidCraft, ADR, benchmark, piani fase, preview
 └── tests/
 ```

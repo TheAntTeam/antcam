@@ -26,6 +26,9 @@ automatica con il progetto d'origine (decisione D3, `docs/PLAN_RC4_STABILIZATION
 | `tests/step-regressions/` | file STEP di regressione SolidCraft | MIT OR Apache-2.0 |
 | `LICENSE-MIT`, `LICENSE-APACHE`, `NOTICE`, `Cargo.toml`, `Cargo.lock` | root del workspace SolidCraft | MIT OR Apache-2.0 |
 
+Codice originale AntCAM (non derivato): `crates/py/` (binding PyO3), `PROVENANCE.md`,
+`THIRD-PARTY.md`.
+
 Non importati: applicazioni, UI, rendering, GPU, documento, MCP, asset e tutti gli altri crate
 SolidCraft; il vendor `egui-wgpu`. Le dipendenze da crates.io (es. `truck-modeling`,
 `truck-topology`, `truck-polymesh`, `spade`, `rayon`) restano dipendenze esterne con versione
@@ -38,7 +41,8 @@ Le modifiche ai file d'origine sono marcate nel sorgente con commenti `AntCAM:` 
 
 | Data | File | Modifica |
 |---|---|---|
-| 2026-11 | `crates/kernel/src/surface_kind.rs`, `crates/kernel/src/lib.rs` | `edge_circles()` batch esportata (riconoscimento cerchi O(E) invece di O(E²)); ex patch `solidcraft-edge-circles.patch` |
+| 2026-12-01 | `Cargo.toml`, `Cargo.lock` | workspace ridotto a `kernel`, `geom`, `py`; dipendenze e profili limitati a questi crate |
+| 2026-12-01 | `crates/kernel/src/surface_kind.rs`, `crates/kernel/src/lib.rs` | `edge_circles()` batch esportata (riconoscimento cerchi O(E) invece di O(E²)); ex patch `solidcraft-edge-circles.patch` |
 
 ## Obblighi di licenza
 

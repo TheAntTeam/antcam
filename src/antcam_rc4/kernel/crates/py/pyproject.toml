@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "antcam-solidcraft"
 version = "0.1.0"
-description = "Python bindings for SolidCraft STEP import, B-rep and display mesh."
+description = "Python bindings for the AntCAM geometric kernel: STEP import, B-rep and display mesh."
 readme = "README.md"
 requires-python = ">=3.13"
 dependencies = ["numpy>=2"]

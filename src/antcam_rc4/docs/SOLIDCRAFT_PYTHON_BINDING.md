@@ -1,5 +1,9 @@
 # SolidCraft — binding Python del kernel Rust
 
+> **Documento storico.** Dal commit di distacco il kernel è in-tree (`kernel/`) e il binding è
+> `kernel/crates/py/`; `third_party/` e le patch non esistono più. Vedi `kernel/PROVENANCE.md`
+> e `kernel/crates/py/README.md`.
+
 > Obiettivo: usare `solidcraft-kernel` da Python per import STEP, B-rep, mesh fine,
 > face/edge ID e query geometriche, mantenendo il B-rep come verità.
 >

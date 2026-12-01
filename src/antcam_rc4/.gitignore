@@ -1,10 +1,7 @@
-# SolidCraft checkout used to build the Rust binding (bootstrap it, do not commit it).
-third_party/solidcraft/
-
-# Rust/PyO3 build artifacts
-bindings/solidcraft-py/target/
-bindings/solidcraft-py/dist/
-bindings/solidcraft-py/*.so
-bindings/solidcraft-py/*.pyd
-bindings/solidcraft-py/*.dylib
-bindings/solidcraft-py/*.dll
+# Rust/PyO3 build artifacts of the geometric kernel workspace
+kernel/target/
+kernel/crates/py/dist/
+kernel/crates/py/*.so
+kernel/crates/py/*.pyd
+kernel/crates/py/*.dylib
+kernel/crates/py/*.dll

@@ -1,0 +1,18 @@
+[package]
+name = "antcam-solidcraft"
+version = "0.1.0"
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+description = "Python bindings for the AntCAM geometric kernel (STEP import, B-rep and display mesh)."
+
+[lib]
+name = "antcam_solidcraft"
+crate-type = ["cdylib"]
+
+[dependencies]
+ndarray = { workspace = true }
+numpy = { workspace = true }
+pyo3 = { workspace = true }
+solidcraft-geom = { workspace = true }
+solidcraft-kernel = { workspace = true }

@@ -93,8 +93,10 @@ Il binding elimina OCP, VTK e matplotlib dal runtime.
 ### 3.2 Negative / costi
 
 - Serve toolchain Rust per buildare il binding.
-- Serve un checkout SolidCraft (`third_party/solidcraft`, ~227 MB) in sviluppo.
-- Il kernel è 0.x: API e comportamento possono cambiare.
+- ~~Serve un checkout SolidCraft (`third_party/solidcraft`, ~227 MB) in sviluppo.~~
+  Superato: il kernel è in-tree in `kernel/` (~7 MB, decisione D3 di `PLAN_RC4_STABILIZATION.md`).
+- ~~Il kernel è 0.x: API e comportamento possono cambiare.~~ Superato: il kernel è codice AntCAM,
+  le modifiche sono nostre e tracciate in `kernel/PROVENANCE.md`.
 - Il kernel ha molti più LOC di quanto serve per il CAM; compile time iniziale ~50 s.
 - **SolidCraft è un kernel CAD, non un CAM**: offset utensile, pocketing, rest
   machining, finishing, engagement, usura e post-processing restano da costruire.

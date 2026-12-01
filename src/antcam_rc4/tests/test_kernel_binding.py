@@ -1,25 +1,15 @@
-"""Smoke test for the PyO3 SolidCraft binding.
-
-Run after building/installing the extension and bootstrapping third_party/solidcraft.
-"""
+"""Smoke test for the PyO3 binding of the AntCAM geometric kernel (`kernel/crates/py`)."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-import pytest
+from antcam_solidcraft import StepDocument, StepDocumentReader
 
-pytest.importorskip("antcam_solidcraft")
-
-from antcam_solidcraft import StepDocument, StepDocumentReader  # noqa: E402
-
-SAMPLE = Path(__file__).parents[4] / "antcam_rc2" / "tests" / "data" / "bottle_opener.step"
+SAMPLE = Path(__file__).parent / "data" / "step" / "bottle_opener.step"
 
 
 def test_import_mesh_and_ids() -> None:
-    if not SAMPLE.is_file():
-        pytest.skip(f"missing sample STEP: {SAMPLE}")
-
     doc = StepDocument.from_path(str(SAMPLE))
     assert doc.body_count == 1
     assert "AUTOMOTIVE_DESIGN" in doc.schema
@@ -79,9 +69,6 @@ def test_import_mesh_and_ids() -> None:
 
 
 def test_incremental_reader() -> None:
-    if not SAMPLE.is_file():
-        pytest.skip(f"missing sample STEP: {SAMPLE}")
-
     reader = StepDocumentReader.from_path(str(SAMPLE))
     steps = 0
     while reader.step():

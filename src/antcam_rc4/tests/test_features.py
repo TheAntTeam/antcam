@@ -5,28 +5,22 @@ from __future__ import annotations
 from pathlib import Path
 
 import pytest
+from antcam_solidcraft import StepDocument
 
-pytest.importorskip("antcam_solidcraft")
-
-from antcam_solidcraft import StepDocument  # noqa: E402
-
-from antcam_rc4.features.contours import reconstruct_face_loops  # noqa: E402
-from antcam_rc4.features.graph import FaceGraph  # noqa: E402
-from antcam_rc4.features.models import (  # noqa: E402
+from antcam_rc4.features.contours import reconstruct_face_loops
+from antcam_rc4.features.graph import FaceGraph
+from antcam_rc4.features.models import (
     ContourSegmentKind,
     FeatureKind,
     FeatureOptions,
 )
-from antcam_rc4.features.recognizer import recognize_features  # noqa: E402
+from antcam_rc4.features.recognizer import recognize_features
 
-DATA = Path(__file__).parents[2] / "antcam_rc2" / "tests" / "data"
+DATA = Path(__file__).parent / "data" / "step"
 
 
 def _body(name: str):
-    path = DATA / name
-    if not path.is_file():
-        pytest.skip(f"missing STEP fixture: {path}")
-    return StepDocument.from_path(str(path)).body(0)
+    return StepDocument.from_path(str(DATA / name)).body(0)
 
 
 def _recognize(name: str, **options):
