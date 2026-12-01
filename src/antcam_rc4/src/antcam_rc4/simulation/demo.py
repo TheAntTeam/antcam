@@ -207,11 +207,11 @@ def demo_session(
     tool_key: str | None = None,
     tool_diameter_mm: float | None = None,
     base_cell_mm: float = 10.0,
-    min_cell_mm: float = 0.5,
+    min_cell_mm: float = 0.25,
     layer_height_mm: float = 0.5,
     stepover_mm: float = 2.0,
     floor_z: float = 6.0,
-    backend_name: str = "smooth_columns",
+    backend_name: str = "heightfield",
 ):
     job = demo_job(demo_key)
     stock = StockBounds(0.0, 0.0, 60.0, 40.0, 10.0, 0.0)
@@ -233,8 +233,9 @@ def demo_session(
     else:
         settings = SmoothColumnsSettings(
             base_cell_mm=base_cell_mm,
-            fine_cell_mm=min_cell_mm,
+            fine_cell_mm=max(min_cell_mm, 2.0),
             fine_margin_mm=0.5,
+            quad_segs=16,
         )
         backend = SmoothColumnsBackend.from_moves(stock, moves, tool, settings)
     return stock, settings, backend, tool, moves
@@ -247,11 +248,11 @@ def build_demo_timeline(
     tool_diameter_mm: float | None = None,
     step_mm: float = 2.0,
     base_cell_mm: float = 10.0,
-    min_cell_mm: float = 0.5,
+    min_cell_mm: float = 0.25,
     layer_height_mm: float = 0.5,
     stepover_mm: float = 2.0,
     floor_z: float = 6.0,
-    backend_name: str = "smooth_columns",
+    backend_name: str = "heightfield",
 ) -> tuple[SimulationTimeline, RevolvedToolProfile]:
     stock, settings, backend, tool, moves = demo_session(
         demo_key=demo_key,

@@ -90,10 +90,10 @@ def test_demo_timeline_with_heightfield_backend() -> None:
 
 def test_cli_demo_report_contract() -> None:
     report, result = run_demo(base_cell_mm=10.0, min_cell_mm=2.5, layer_height_mm=2.0)
-    assert report["backend"] == "smooth_columns"
+    assert report["backend"] == "heightfield"
     assert report["moves"] >= 1
     assert report["removed_volume_mm3"] > 0.0
-    assert report["columns"] > 0
+    assert report["elements"] > 0
     assert result.snapshot is not None
 
 

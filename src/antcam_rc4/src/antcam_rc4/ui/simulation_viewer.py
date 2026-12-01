@@ -450,8 +450,8 @@ class SimulationPanel(QWidget):
             self._demo_combo.addItem(job.name, job.key)
         self._demo_combo.currentIndexChanged.connect(self._on_demo_changed)
         self._backend_combo = QComboBox(self)
-        self._backend_combo.addItem("Smooth columns (view)", "smooth_columns")
         self._backend_combo.addItem("Heightfield (verify)", "heightfield")
+        self._backend_combo.addItem("Smooth columns (view)", "smooth_columns")
         self._backend_combo.currentIndexChanged.connect(self._on_backend_changed)
         self._tool_combo = QComboBox(self)
         for tool in demo_tools():
@@ -775,14 +775,14 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo", choices=[job.key for job in demo_jobs()], default="pocket")
     parser.add_argument("--tool-diameter", type=float, default=None, help="flat tool diameter (pocket demo)")
     parser.add_argument("--base-cell", type=float, default=10.0)
-    parser.add_argument("--min-cell", type=float, default=0.5)
+    parser.add_argument("--min-cell", type=float, default=0.25)
     parser.add_argument("--stepover", type=float, default=2.0)
     parser.add_argument("--floor", type=float, default=6.0)
     parser.add_argument("--wireframe", action="store_true", help="show the simulation mesh wireframe")
     parser.add_argument(
         "--backend",
-        choices=["smooth_columns", "heightfield"],
-        default="smooth_columns",
+        choices=["heightfield", "smooth_columns"],
+        default="heightfield",
         help="material representation: smooth_columns (view) or heightfield (verification)",
     )
     args = parser.parse_args(argv)

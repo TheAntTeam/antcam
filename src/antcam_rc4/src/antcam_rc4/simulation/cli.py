@@ -18,6 +18,7 @@ import json
 from pathlib import Path
 from typing import Any
 
+from antcam_rc4.simulation.backends.heightfield import HeightfieldSnapshot
 from antcam_rc4.simulation.demo import demo_jobs, demo_session
 from antcam_rc4.simulation.local_smooth import SmoothMeshSnapshot
 from antcam_rc4.simulation.runner import simulate
@@ -68,7 +69,7 @@ def run_demo(
         },
         "collisions": [issue.to_dict() for issue in result.collisions],
         "fingerprint": result.fingerprint,
-        "columns": int(getattr(result.snapshot, "element_count", 0)),
+        "elements": int(getattr(result.snapshot, "element_count", 0)),
         "snapshot": result.snapshot.to_dict() if hasattr(result.snapshot, "to_dict") else {},
         "warnings": list(result.warnings),
     }
@@ -90,7 +91,12 @@ def _render(result: Any, path: Path) -> bool:
     snapshot = result.snapshot
     stock = snapshot.bounds
     fig, ax = plt.subplots(1, 1, figsize=(9, 6))
-    if isinstance(snapshot, SmoothMeshSnapshot):
+    if isinstance(snapshot, HeightfieldSnapshot):
+        ax.pcolormesh(snapshot.x, snapshot.y, snapshot.z, cmap="Blues", shading="nearest")
+        ax.set_title(
+            f"AntCAM RC4 - heightfield simulation demo\ncells {snapshot.element_count} | top {snapshot.z.max():.1f} mm"
+        )
+    elif isinstance(snapshot, SmoothMeshSnapshot):
         polygons: list[list[tuple[float, float]]] = []
         colors: list[str] = []
         for column in snapshot.columns:

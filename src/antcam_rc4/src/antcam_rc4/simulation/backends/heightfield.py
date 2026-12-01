@@ -68,6 +68,10 @@ class HeightfieldSnapshot:
     inside: np.ndarray
     warnings: tuple[str, ...] = ()
 
+    @property
+    def element_count(self) -> int:
+        return int(self.inside.sum())
+
 
 class HeightfieldBackend:
     """Z-map material backend for 3-axis 2.5D simulation."""
