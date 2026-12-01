@@ -111,6 +111,28 @@ def base_triangles(base: list[tuple[float, float]]) -> tuple[tuple[tuple[float, 
     return tuple(result)
 
 
+def _is_convex(points: list[tuple[float, float]]) -> bool:
+    sign = 0
+    count = len(points)
+    for index in range(count):
+        ax, ay = points[index]
+        bx, by = points[(index + 1) % count]
+        cx, cy = points[(index + 2) % count]
+        cross = (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
+        if abs(cross) < 1e-12:
+            continue
+        current = 1 if cross > 0 else -1
+        if sign == 0:
+            sign = current
+        elif current != sign:
+            return False
+    return True
+
+
+def _fan_indices(count: int) -> tuple[tuple[int, int, int], ...]:
+    return tuple((0, index, index + 1) for index in range(1, count - 1))
+
+
 def _add_smooth_column(
     positions: list[Point3],
     triangles: list[tuple[int, int, int]],
@@ -118,23 +140,54 @@ def _add_smooth_column(
     *,
     sides: bool = True,
 ) -> None:
-    base = [(float(x), float(y)) for x, y in list(column.polygon.exterior.coords)[:-1]]
-    if len(base) < 3:
+    top = column.top
+    count = len(top)
+    if count < 3:
         return
-    top_map = {(round(x, 7), round(y, 7)): z for x, y, z in column.top}
+    # The top tuple has the same vertex order as the footprint polygon, so convex columns
+    # (the common case) build entirely from ``top`` with no Shapely and no coord lookups.
+    base = [(float(x), float(y)) for x, y, _ in top]
+    z0 = column.z0
+    if _is_convex(base):
+        zs = [float(z) for _, _, z in top]
+        for i, j, k in _fan_indices(count):
+            add_triangle(
+                positions,
+                triangles,
+                ((base[i][0], base[i][1], zs[i]), (base[j][0], base[j][1], zs[j]), (base[k][0], base[k][1], zs[k])),
+            )
+            add_triangle(
+                positions,
+                triangles,
+                ((base[k][0], base[k][1], z0), (base[j][0], base[j][1], z0), (base[i][0], base[i][1], z0)),
+            )
+        if sides:
+            for index in range(count):
+                nxt = (index + 1) % count
+                ax, ay = base[index]
+                bx, by = base[nxt]
+                a0 = (ax, ay, z0)
+                b0 = (bx, by, z0)
+                b1 = (bx, by, zs[nxt])
+                a1 = (ax, ay, zs[index])
+                add_triangle(positions, triangles, (a0, b0, b1))
+                add_triangle(positions, triangles, (a0, b1, a1))
+        return
+
+    top_map = {(round(x, 7), round(y, 7)): z for x, y, z in top}
     for triangle in base_triangles(base):
-        top = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
-        bottom = [(x, y, column.z0) for x, y in triangle]
-        add_triangle(positions, triangles, (top[0], top[1], top[2]))
+        top_pts = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
+        bottom = [(x, y, z0) for x, y in triangle]
+        add_triangle(positions, triangles, (top_pts[0], top_pts[1], top_pts[2]))
         add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
     if not sides:
         return
-    for index in range(len(base)):
-        nxt = (index + 1) % len(base)
+    for index in range(count):
+        nxt = (index + 1) % count
         ax, ay = base[index]
         bx, by = base[nxt]
-        a0 = (ax, ay, column.z0)
-        b0 = (bx, by, column.z0)
+        a0 = (ax, ay, z0)
+        b0 = (bx, by, z0)
         b1 = (bx, by, top_map.get((round(bx, 7), round(by, 7)), column.top_z_min))
         a1 = (ax, ay, top_map.get((round(ax, 7), round(ay, 7)), column.top_z_min))
         add_triangle(positions, triangles, (a0, b0, b1))

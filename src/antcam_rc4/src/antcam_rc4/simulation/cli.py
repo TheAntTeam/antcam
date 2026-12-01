@@ -42,6 +42,7 @@ def run_demo(
         layer_height_mm=layer_height_mm,
         stepover_mm=stepover_mm,
         floor_z=floor_z,
+        backend_name="heightfield",
     )
     result = simulate(backend, moves, tool, target_z_mm=floor_z)
     report = {
