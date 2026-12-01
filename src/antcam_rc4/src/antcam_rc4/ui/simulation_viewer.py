@@ -7,9 +7,10 @@ No kernel and no STEP import: it consumes only ``RenderScene`` objects produced 
 from __future__ import annotations
 
 from collections import OrderedDict
+from threading import Thread
 
 import numpy as np
-from PySide6.QtCore import QSize, Qt, QTimer
+from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QAction, QMatrix4x4, QMouseEvent, QOpenGLContext, QWheelEvent
 from PySide6.QtOpenGL import (
     QOpenGLBuffer,
@@ -33,7 +34,7 @@ from PySide6.QtWidgets import (
 )
 
 from antcam_rc4.simulation.demo import build_demo_timeline, demo_job, demo_jobs, demo_tools
-from antcam_rc4.simulation.render import RenderMesh, RenderScene, make_scene
+from antcam_rc4.simulation.render import RenderMesh, RenderScene, make_scene, material_meshes
 from antcam_rc4.simulation.timeline import SimulationTimeline
 from antcam_rc4.ui.camera import OrbitCamera
 
@@ -127,6 +128,17 @@ def _expanded_colors(mesh: RenderMesh, triangles: np.ndarray, count: int) -> np.
     if mesh.colors is not None and len(mesh.colors) == len(mesh.vertices):
         return mesh.colors[triangles].reshape(-1, 3).astype(np.float32, copy=False)
     return np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (count, 1))
+
+
+def _precompute_meshes(timeline: SimulationTimeline) -> tuple[tuple[RenderMesh, ...], ...]:
+    """Build every playback frame's material meshes (the expensive part) off the UI thread."""
+    return tuple(material_meshes(frame.snapshot) for frame in timeline.frames)
+
+
+class _MeshResultBridge(QObject):
+    """Marshals the precomputed meshes from a worker thread back to the UI thread."""
+
+    ready = Signal(object)  # (generation, meshes)
 
 
 def _mesh_vertices(mesh: RenderMesh) -> np.ndarray:
@@ -427,6 +439,10 @@ class SimulationPanel(QWidget):
         self._scene_cache = _SceneCache()
         self._syncing_slider = False
         self._playing = False
+        self._material_meshes: tuple[tuple[RenderMesh, ...], ...] | None = None
+        self._mesh_generation = 0
+        self._mesh_bridge = _MeshResultBridge(self)
+        self._mesh_bridge.ready.connect(self._on_meshes_ready)
 
         self._viewer = SimulationViewer(self)
         self._demo_combo = QComboBox(self)
@@ -510,8 +526,26 @@ class SimulationPanel(QWidget):
         self._timeline = timeline
         self._tool = tool
         self._scene_cache.clear()
+        self._material_meshes = None
+        self._start_mesh_precompute(timeline)
         self._slider.setRange(0, max(0, len(timeline.frames) - 1))
         self._show_frame(0, fit=True)
+
+    def _start_mesh_precompute(self, timeline: SimulationTimeline) -> None:
+        self._mesh_generation += 1
+        generation = self._mesh_generation
+
+        def work() -> None:
+            self._mesh_bridge.ready.emit((generation, _precompute_meshes(timeline)))
+
+        Thread(target=work, daemon=True).start()
+
+    def _on_meshes_ready(self, payload: tuple[int, tuple[tuple[RenderMesh, ...], ...]]) -> None:
+        generation, meshes = payload
+        if generation != self._mesh_generation:
+            return  # superseded by a newer load
+        self._material_meshes = meshes
+        self._refresh_scene()
 
     def _show_frame(self, index: int, *, fit: bool = False) -> None:
         timeline, tool = self._timeline, self._tool
@@ -523,6 +557,8 @@ class SimulationPanel(QWidget):
         path_on = self._path_check.isChecked()
         wire_on = self._wire_check.isChecked()
 
+        precomputed = self._material_meshes[index] if self._material_meshes is not None else None
+
         def factory() -> RenderScene:
             return make_scene(
                 frame.snapshot,
@@ -530,6 +566,7 @@ class SimulationPanel(QWidget):
                 frame.tip,
                 path_segments=timeline.path_segments if path_on else (),
                 wireframe=wire_on,
+                precomputed_meshes=precomputed,
             )
 
         scene = self._scene_cache.get((index, path_on, wire_on), factory)
@@ -615,6 +652,11 @@ class SimulationWindow(QMainWindow):
         self._tool = tool
         self._index = 0
         self._scene_cache = _SceneCache()
+        self._material_meshes: tuple[tuple[RenderMesh, ...], ...] | None = None
+        self._mesh_generation = 0
+        self._mesh_bridge = _MeshResultBridge(self)
+        self._mesh_bridge.ready.connect(self._on_meshes_ready)
+        self._start_mesh_precompute(timeline)
         self.setWindowTitle("AntCAM RC4 — simulation")
         self.resize(1180, 760)
         self._viewer = SimulationViewer(self)
@@ -639,11 +681,28 @@ class SimulationWindow(QMainWindow):
         self.statusBar().addWidget(self._status, 1)
         self._show_frame(0, fit=True)
 
+    def _start_mesh_precompute(self, timeline: SimulationTimeline) -> None:
+        self._mesh_generation += 1
+        generation = self._mesh_generation
+
+        def work() -> None:
+            self._mesh_bridge.ready.emit((generation, _precompute_meshes(timeline)))
+
+        Thread(target=work, daemon=True).start()
+
+    def _on_meshes_ready(self, payload: tuple[int, tuple[tuple[RenderMesh, ...], ...]]) -> None:
+        generation, meshes = payload
+        if generation != self._mesh_generation:
+            return  # superseded by a newer load
+        self._material_meshes = meshes
+        self._refresh_scene()
+
     def _show_frame(self, index: int, *, fit: bool = False) -> None:
         index = max(0, min(index, len(self._timeline.frames) - 1))
         self._index = index
         frame = self._timeline.frames[index]
         wire_on = self._wire_check.isChecked()
+        precomputed = self._material_meshes[index] if self._material_meshes is not None else None
 
         def factory() -> RenderScene:
             return make_scene(
@@ -652,6 +711,7 @@ class SimulationWindow(QMainWindow):
                 frame.tip,
                 path_segments=self._timeline.path_segments,
                 wireframe=wire_on,
+                precomputed_meshes=precomputed,
             )
 
         scene = self._scene_cache.get((index, True, wire_on), factory)

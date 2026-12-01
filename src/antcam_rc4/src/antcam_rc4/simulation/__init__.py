@@ -41,6 +41,7 @@ from antcam_rc4.simulation.render import (
     SelfRendering,
     heightfield_to_mesh,
     make_scene,
+    material_meshes,
     snapshot_to_mesh,
     tool_to_mesh,
 )
@@ -81,6 +82,7 @@ __all__ = [
     "create_backend",
     "heightfield_to_mesh",
     "make_scene",
+    "material_meshes",
     "profile_from_tool",
     "register_backend",
     "simulate",

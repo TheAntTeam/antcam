@@ -407,15 +407,13 @@ def tool_to_mesh(
     )
 
 
-def make_scene(
-    snapshot: Snapshot,
-    tool: ToolProfile,
-    tip: Point3,
-    *,
-    tool_length_mm: float = 20.0,
-    path_segments: tuple[tuple[Point3, Point3], ...] = (),
-    wireframe: bool = False,
-) -> RenderScene:
+def material_meshes(snapshot: Snapshot) -> tuple[RenderMesh, ...]:
+    """The material meshes of a snapshot, independent of tool/path/wireframe.
+
+    This is the expensive part of :func:`make_scene`: for ``smooth_columns`` it rebuilds the
+    triangle mesh from Shapely polygons. Precompute it once per playback frame instead of on
+    every slider tick.
+    """
     if isinstance(snapshot, SmoothMeshSnapshot):
         stock_mesh = smooth_snapshot_to_mesh(
             snapshot,
@@ -430,11 +428,23 @@ def make_scene(
             kind="cut",
             sides=False,
         )
-        meshes = (stock_mesh, cut_mesh)
-    elif isinstance(snapshot, HeightfieldSnapshot):
-        meshes = (heightfield_to_mesh(snapshot),)
-    else:
-        meshes = snapshot.render_meshes()
+        return (stock_mesh, cut_mesh)
+    if isinstance(snapshot, HeightfieldSnapshot):
+        return (heightfield_to_mesh(snapshot),)
+    return snapshot.render_meshes()
+
+
+def make_scene(
+    snapshot: Snapshot,
+    tool: ToolProfile,
+    tip: Point3,
+    *,
+    tool_length_mm: float = 20.0,
+    path_segments: tuple[tuple[Point3, Point3], ...] = (),
+    wireframe: bool = False,
+    precomputed_meshes: tuple[RenderMesh, ...] | None = None,
+) -> RenderScene:
+    meshes = precomputed_meshes if precomputed_meshes is not None else material_meshes(snapshot)
     tool_mesh = tool_to_mesh(tool, tip, length_mm=tool_length_mm)
     bounds = snapshot.bounds
     lines = list(LineSegment(start, end, (0.96, 0.62, 0.20, 0.9)) for start, end in path_segments)
@@ -471,6 +481,7 @@ __all__ = [
     "base_triangles",
     "heightfield_to_mesh",
     "make_scene",
+    "material_meshes",
     "smooth_snapshot_to_mesh",
     "smooth_wireframe",
     "snapshot_to_mesh",
