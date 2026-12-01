@@ -1,0 +1,22 @@
+{
+  "z_levels": [
+    6.0,
+    7.0,
+    8.0,
+    9.0,
+    10.0
+  ],
+  "columns": 2096,
+  "removed": 1904,
+  "touched_sources": 476,
+  "initial_volume_mm3": 11690.51921650371,
+  "remaining_volume_mm3": 9321.46729485334,
+  "removed_volume_mm3": 2369.051921650369,
+  "checks": {
+    "z_plane_at_path": true,
+    "above_layers_refined": true,
+    "volume_conserved": true,
+    "removed_only_above_path": true,
+    "clipped_outside_tool": true
+  }
+}

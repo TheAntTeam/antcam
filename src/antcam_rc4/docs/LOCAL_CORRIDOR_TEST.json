@@ -1,0 +1,41 @@
+{
+  "mesh": {
+    "stock_bounds": [
+      0.0,
+      0.0,
+      80.0,
+      60.0
+    ],
+    "tool_radius_mm": 3.0,
+    "settings": {
+      "base_cell_mm": 10.0,
+      "min_cell_mm": 1.25,
+      "fine_margin_mm": 1.0,
+      "outer_margin_mm": 3.0,
+      "max_cells": 100000,
+      "quad_segs": 32
+    },
+    "corridor_area_mm2": 1169.0519216503712,
+    "mesh_area_mm2": 1169.051921650371,
+    "cells": 672,
+    "fine_cells": 628
+  },
+  "removal": {
+    "removed_cells": 316,
+    "partial_cells": 160,
+    "untouched_cells": 196,
+    "remaining_pieces": 448,
+    "removed_area_mm2": 592.2629804125928,
+    "remaining_area_mm2": 576.7889412377783,
+    "swept_area_mm2": 592.2629804125927
+  },
+  "outside_corridor_untouched_area_mm2": 3630.948078349629,
+  "checks": {
+    "mesh_area_matches_corridor": true,
+    "all_cells_inside_corridor": true,
+    "removed_cells_covered": true,
+    "partial_cells_not_covered": true,
+    "remaining_pieces_outside_swept": true,
+    "area_conserved_in_corridor": true
+  }
+}

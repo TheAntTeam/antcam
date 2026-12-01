@@ -1,0 +1,278 @@
+"""Shared demo data for CLI, standalone viewer and the RC4 main window."""
+
+from __future__ import annotations
+
+import math
+from dataclasses import dataclass
+
+from antcam_rc4.calculators.presets import TOOLS
+from antcam_rc4.features.models import (
+    ContourSegment,
+    ContourSegmentKind,
+    FeatureGraph,
+    FeatureKind,
+    MachiningFeature,
+)
+from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
+from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
+from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
+from antcam_rc4.simulation.timeline import SimulationTimeline
+
+DEMO_TOOL_KEYS: tuple[str, ...] = (
+    "flat_3_175_2f",
+    "ball_6mm_2f",
+    "bull_6mm_r1",
+    "vbit_30",
+    "drill_2mm",
+    "ball_12mm_demo",
+)
+
+DEMO_CUSTOM_PROFILES: dict[str, RevolvedToolProfile] = {
+    "ball_12mm_demo": RevolvedToolProfile("ball", 12.0),
+}
+
+
+@dataclass(frozen=True, slots=True)
+class DemoTool:
+    key: str
+    name: str
+    kind: str
+    diameter_mm: float
+
+
+@dataclass(frozen=True, slots=True)
+class DemoJob:
+    key: str
+    name: str
+    tool_key: str
+    description: str
+
+
+DEMO_JOBS: tuple[DemoJob, ...] = (
+    DemoJob(
+        key="pocket",
+        name="Pocket 30×18 · flat 3.175 mm",
+        tool_key="flat_3_175_2f",
+        description="Raster pocket from a FeatureGraph pocket, floor at 6 mm.",
+    ),
+    DemoJob(
+        key="vbit",
+        name="V-bit engraving · 30° cone",
+        tool_key="vbit_30",
+        description="Five-point star engraved with a conical V-bit, 3.5 mm deep.",
+    ),
+    DemoJob(
+        key="ball",
+        name="Ball-end relief · Ø12 mm demo",
+        tool_key="ball_12mm_demo",
+        description="Parallel ball-nose passes with varying depth to expose scallops.",
+    ),
+)
+
+
+def demo_jobs() -> tuple[DemoJob, ...]:
+    return DEMO_JOBS
+
+
+def demo_job(key: str = "pocket") -> DemoJob:
+    for job in DEMO_JOBS:
+        if job.key == key:
+            return job
+    raise ValueError(f"unknown demo job: {key}")
+
+
+def demo_tools() -> tuple[DemoTool, ...]:
+    tools: list[DemoTool] = []
+    for key in DEMO_TOOL_KEYS:
+        spec = TOOLS.get(key)
+        if spec is not None:
+            tools.append(DemoTool(key=key, name=spec.name, kind=spec.kind, diameter_mm=spec.diameter_mm))
+            continue
+        if key in DEMO_CUSTOM_PROFILES:
+            profile = DEMO_CUSTOM_PROFILES[key]
+            tools.append(
+                DemoTool(
+                    key=key,
+                    name=f"{profile.diameter_mm:g} mm ball nose (demo)",
+                    kind=profile.kind,
+                    diameter_mm=profile.diameter_mm,
+                )
+            )
+    return tuple(tools)
+
+
+def _line(index: int, start: tuple[float, float, float], end: tuple[float, float, float]) -> ContourSegment:
+    return ContourSegment(
+        edge_index=index,
+        kind=ContourSegmentKind.LINE,
+        start=start,
+        end=end,
+        points=(start, end),
+        exact=True,
+    )
+
+
+def demo_feature() -> MachiningFeature:
+    x0, y0, x1, y1 = 12.0, 10.0, 42.0, 28.0
+    floor_z, top_z = 8.0, 10.0
+    segments = (
+        _line(0, (x0, y0, top_z), (x1, y0, top_z)),
+        _line(1, (x1, y0, top_z), (x1, y1, top_z)),
+        _line(2, (x1, y1, top_z), (x0, y1, top_z)),
+        _line(3, (x0, y1, top_z), (x0, y0, top_z)),
+    )
+    return MachiningFeature(
+        id="feat_demo_pocket",
+        kind=FeatureKind.POCKET,
+        body_id="demo_body",
+        face_indices=(1, 2, 3, 4, 5),
+        edge_indices=(0, 1, 2, 3),
+        bbox_min=(x0, y0, floor_z),
+        bbox_max=(x1, y1, top_z),
+        depth_mm=top_z - floor_z,
+        opening_radius_mm=math.sqrt((x1 - x0) * (y1 - y0) / math.pi),
+        axis=(0.0, 0.0, 1.0),
+        through=False,
+        area_mm2=(x1 - x0) * (y1 - y0),
+        confidence=0.98,
+        role="closed_pocket",
+        entry_z_mm=top_z,
+        contour_segments=segments,
+    )
+
+
+def demo_graph(demo_key: str = "pocket") -> FeatureGraph:
+    if demo_key == "pocket":
+        return FeatureGraph(body_id="demo_body", features=(demo_feature(),))
+    return FeatureGraph(body_id="demo_body", features=())
+
+
+def _star_points(cx: float, cy: float, outer: float, inner: float, points: int = 5) -> list[tuple[float, float]]:
+    result: list[tuple[float, float]] = []
+    for index in range(points * 2):
+        angle = math.pi * index / points - math.pi / 2.0
+        radius = outer if index % 2 == 0 else inner
+        result.append((cx + radius * math.cos(angle), cy + radius * math.sin(angle)))
+    result.append(result[0])
+    return result
+
+
+def demo_moves(
+    demo_key: str = "pocket",
+    *,
+    stepover_mm: float = 2.0,
+    floor_z: float = 6.0,
+) -> list[Move]:
+    if demo_key == "vbit":
+        points = _star_points(30.0, 20.0, 16.0, 6.5)
+        return [
+            Move(MotionKind.CUT, (start[0], start[1], 6.5), (end[0], end[1], 6.5), 600.0, "vbit_30")
+            for start, end in zip(points, points[1:], strict=False)
+        ]
+    if demo_key == "ball":
+        moves: list[Move] = []
+        y = 11.0
+        reverse = False
+        while y <= 29.0 + 1e-9:
+            z = 9.0 + 0.2 * math.sin((y - 20.0) / 3.5)
+            start = (14.0, y, z)
+            end = (46.0, y, z)
+            if reverse:
+                start, end = end, start
+            moves.append(Move(MotionKind.CUT, start, end, 700.0, "ball_6mm_2f"))
+            y += 2.0
+            reverse = not reverse
+        return moves
+    if demo_key != "pocket":
+        raise ValueError(f"unknown demo job: {demo_key}")
+    x0, y0, x1, y1 = 14.0, 12.0, 40.0, 26.0
+    moves: list[Move] = []
+    y = y0
+    reverse = False
+    while y <= y1 + 1e-9:
+        start = (x0, y, floor_z)
+        end = (x1, y, floor_z)
+        if reverse:
+            start, end = end, start
+        moves.append(Move(MotionKind.CUT, start, end, feed_mm_min=800.0, tool_id="demo_tool"))
+        y += stepover_mm
+        reverse = not reverse
+    return moves
+
+
+def demo_session(
+    *,
+    demo_key: str = "pocket",
+    tool_key: str | None = None,
+    tool_diameter_mm: float | None = None,
+    base_cell_mm: float = 10.0,
+    min_cell_mm: float = 0.5,
+    layer_height_mm: float = 0.5,
+    stepover_mm: float = 2.0,
+    floor_z: float = 6.0,
+):
+    job = demo_job(demo_key)
+    stock = StockBounds(0.0, 0.0, 60.0, 40.0, 10.0, 0.0)
+    settings = SmoothColumnsSettings(
+        base_cell_mm=base_cell_mm,
+        fine_cell_mm=min_cell_mm,
+        fine_margin_mm=0.5,
+    )
+    if tool_diameter_mm is not None:
+        tool = RevolvedToolProfile("flat", tool_diameter_mm)
+    else:
+        key = tool_key or job.tool_key
+        spec = TOOLS.get(key)
+        if spec is not None:
+            tool = profile_from_tool(spec)
+        elif key in DEMO_CUSTOM_PROFILES:
+            tool = DEMO_CUSTOM_PROFILES[key]
+        else:
+            raise ValueError(f"unknown demo tool: {key}")
+    moves = demo_moves(demo_key, stepover_mm=stepover_mm, floor_z=floor_z)
+    backend = SmoothColumnsBackend.from_moves(stock, moves, tool, settings)
+    return stock, settings, backend, tool, moves
+
+
+def build_demo_timeline(
+    *,
+    demo_key: str = "pocket",
+    tool_key: str | None = None,
+    tool_diameter_mm: float | None = None,
+    step_mm: float = 2.0,
+    base_cell_mm: float = 10.0,
+    min_cell_mm: float = 0.5,
+    layer_height_mm: float = 0.5,
+    stepover_mm: float = 2.0,
+    floor_z: float = 6.0,
+) -> tuple[SimulationTimeline, RevolvedToolProfile]:
+    stock, settings, backend, tool, moves = demo_session(
+        demo_key=demo_key,
+        tool_key=tool_key,
+        tool_diameter_mm=tool_diameter_mm,
+        base_cell_mm=base_cell_mm,
+        min_cell_mm=min_cell_mm,
+        layer_height_mm=layer_height_mm,
+        stepover_mm=stepover_mm,
+        floor_z=floor_z,
+    )
+    return (
+        SimulationTimeline.build(backend, moves, tool, step_mm=step_mm),
+        tool,
+    )
+
+
+__all__ = [
+    "DEMO_TOOL_KEYS",
+    "DEMO_JOBS",
+    "DemoJob",
+    "DemoTool",
+    "build_demo_timeline",
+    "demo_job",
+    "demo_jobs",
+    "demo_feature",
+    "demo_graph",
+    "demo_moves",
+    "demo_session",
+    "demo_tools",
+]

@@ -1,0 +1,43 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "antcam-rc4"
+dynamic = ["version"]
+description = "AntCAM RC4 — clean STEP-first CAM foundation."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.13"
+dependencies = [
+    "numpy>=2",
+    "PySide6>=6.6",
+    "cadquery-ocp>=7.7",
+    "shapely>=2",
+]
+
+[project.scripts]
+antcam-rc4 = "antcam_rc4.__main__:main"
+antcam-kb = "antcam_rc4.knowledge.cli:main"
+antcam-calc = "antcam_rc4.calculators.cli:main"
+antcam-tool = "antcam_rc4.tooling.cli:main"
+antcam-sim = "antcam_rc4.simulation.cli:main"
+
+[project.optional-dependencies]
+knowledge = ["pypdf>=5"]
+
+[tool.hatch.version]
+path = "src/antcam_rc4/__init__.py"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/antcam_rc4"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py313"
+
+[tool.ruff.lint]
+select = ["E", "W", "F", "I", "B", "UP"]
+
+[tool.uv]
+package = true

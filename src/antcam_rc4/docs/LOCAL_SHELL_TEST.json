@@ -1,0 +1,21 @@
+{
+  "shell": {
+    "faces": 2792,
+    "top_faces": 832,
+    "bottom_faces": 832,
+    "side_faces": 1128,
+    "top_area_mm2": 1169.051921650371,
+    "bottom_area_mm2": 1169.051921650371,
+    "wall_area_mm2": 13522.141002310935,
+    "volume_mm3": 11127.655382248675,
+    "closed": true,
+    "manifold": false
+  },
+  "checks": {
+    "top_area_matches_mesh": true,
+    "bottom_area_matches_mesh": true,
+    "no_free_edges": true,
+    "volume_matches_columns": true,
+    "has_side_walls": true
+  }
+}

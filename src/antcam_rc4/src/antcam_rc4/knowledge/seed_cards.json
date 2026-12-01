@@ -1,0 +1,511 @@
+[
+  {
+    "id": "formula_speed_feed",
+    "kind": "parameter",
+    "title": "Speed and feed from surface speed and chip load",
+    "body": "Spindle speed: n = 1000 * Vc / (pi * D), with Vc in m/min and D in mm. Feed: vf = n * fz * z, with fz in mm/tooth and z flutes. Plunge feed is usually a fraction of the cut feed. These are starting points: material, tool coating, machine rigidity, engagement and cooling change the safe values. Always validate with the material/tool source and a simulation.",
+    "source_id": "machinerys_handbook_31_2020",
+    "reliability": "A",
+    "tags": [
+      "formula",
+      "feeds",
+      "speeds",
+      "parameters"
+    ],
+    "data": {
+      "materials": [
+        "plastic",
+        "wood",
+        "aluminum"
+      ],
+      "operations": [
+        "milling",
+        "drilling"
+      ]
+    }
+  },
+  {
+    "id": "rule_chip_thinning",
+    "kind": "rule",
+    "title": "Chip thinning at low radial engagement",
+    "body": "When radial engagement is small compared with the cutter diameter, the chip is thinner than the nominal feed per tooth. Increasing feed per tooth can restore a healthy chip and reduce rubbing, but only within tool and machine limits. Do not apply a generic multiplier blindly: use a validated chip-thinning calculation and check deflection, chatter and surface finish.",
+    "source_id": "sandvik_metal_cutting_technology",
+    "reliability": "B",
+    "tags": [
+      "chip-thinning",
+      "engagement",
+      "aluminum",
+      "plastics"
+    ],
+    "data": {
+      "materials": [
+        "aluminum",
+        "plastic"
+      ],
+      "operations": [
+        "adaptive",
+        "pocketing",
+        "profiling"
+      ]
+    }
+  },
+  {
+    "id": "rule_plastics_heat",
+    "kind": "material",
+    "title": "Plastics: heat, chip evacuation and sharp edges",
+    "body": "Plastics cut well with sharp, polished, single-flute or O-flute cutters that clear chips. The main failure mode is heat: rubbing, dwelling or a low feed can melt the chip and weld it to the cutter. Use a feed high enough to make a chip, air blast or mist for cooling and chip evacuation, climb cutting for finish where the machine allows it, and avoid toolpaths that stop inside the cut. Acrylic, polycarbonate, POM, HDPE and PETG behave differently; verify the specific polymer.",
+    "source_id": "onsrud_routing_plastics_wood",
+    "reliability": "B",
+    "tags": [
+      "plastic",
+      "PMMA",
+      "POM",
+      "HDPE",
+      "PETG",
+      "melting",
+      "O-flute"
+    ],
+    "data": {
+      "materials": [
+        "plastic"
+      ],
+      "operations": [
+        "profiling",
+        "pocketing",
+        "drilling"
+      ],
+      "risk": "melting"
+    }
+  },
+  {
+    "id": "rule_wood_grain",
+    "kind": "material",
+    "title": "Wood: grain direction, tear-out and dust",
+    "body": "Wood is anisotropic. Cutting with the grain and choosing climb vs conventional cutting changes tear-out and surface quality. Use sharp router bits, appropriate up-cut/down-cut/compression geometry, and dust extraction. Ramp or helix into the cut instead of plunging when possible. MDF, plywood, hardwoods and softwoods have different abrasiveness and dust behavior.",
+    "source_id": "usda_wood_handbook_2021",
+    "reliability": "A",
+    "tags": [
+      "wood",
+      "MDF",
+      "plywood",
+      "grain",
+      "tear-out",
+      "dust"
+    ],
+    "data": {
+      "materials": [
+        "wood"
+      ],
+      "operations": [
+        "profiling",
+        "pocketing",
+        "v-carving"
+      ],
+      "risk": "tear-out"
+    }
+  },
+  {
+    "id": "rule_aluminum_chip_evacuation",
+    "kind": "material",
+    "title": "Aluminium: sharp geometry and chip evacuation",
+    "body": "Aluminium alloys such as 6061 and 7075 cut well with sharp, polished 2- or 3-flute end mills and generous chip evacuation. Climb cutting, air blast or mist, and a stable fixture help avoid built-up edge and recutting. Avoid rubbing: a cutter that cannot make a chip will heat the part and the tool. High-silicon or sticky alloys need specific tools and parameters.",
+    "source_id": "datron_aluminum",
+    "reliability": "B",
+    "tags": [
+      "aluminum",
+      "6061",
+      "7075",
+      "chip-evacuation",
+      "climb"
+    ],
+    "data": {
+      "materials": [
+        "aluminum"
+      ],
+      "operations": [
+        "profiling",
+        "pocketing",
+        "adaptive"
+      ],
+      "risk": "built-up-edge"
+    }
+  },
+  {
+    "id": "rule_adaptive_vs_offset",
+    "kind": "operation",
+    "title": "Adaptive clearing vs offset pocketing",
+    "body": "Adaptive/trochoidal roughing keeps radial engagement low and feed high, which spreads heat and tool load and can reduce deep-pocket problems. Offset/concentric pocketing is simpler and often faster in shallow, simple pockets. Finishing should use a separate strategy with controlled stock allowance. Choose by feature geometry, material, tool L/D and machine dynamics, not by habit.",
+    "source_id": "boothroyd_machining_2006",
+    "reliability": "A",
+    "tags": [
+      "adaptive",
+      "pocketing",
+      "roughing",
+      "finishing",
+      "engagement"
+    ],
+    "data": {
+      "operations": [
+        "adaptive",
+        "pocketing",
+        "roughing",
+        "finishing"
+      ]
+    }
+  },
+  {
+    "id": "rule_tool_wear",
+    "kind": "rule",
+    "title": "What drives tool wear",
+    "body": "Tool wear is driven by cutting speed/temperature, abrasive fillers, engagement, chip evacuation, coating and tool material. Track at least cut length, removed volume, material, tool, engagement and outcome. Use the file's or manufacturer's tool-life basis when available (for example ISO 8688 for milling) and calibrate with your own measurements. Do not use a finishing tool for roughing if a rougher can do the job.",
+    "source_id": "iso_8688_milling_tool_life",
+    "reliability": "A",
+    "tags": [
+      "wear",
+      "tool-life",
+      "calibration",
+      "ISO-8688"
+    ],
+    "data": {
+      "materials": [
+        "plastic",
+        "wood",
+        "aluminum"
+      ],
+      "operations": [
+        "roughing",
+        "finishing"
+      ]
+    }
+  },
+  {
+    "id": "rule_path_order",
+    "kind": "operation",
+    "title": "Path order: fewer retracts, fewer tool changes",
+    "body": "Group features by tool and by accessible setup. Rough before finish, and avoid full retracts when a safe link at clearance or a stay-down move is possible. Order holes/pockets to minimize travel and tool changes, but never at the cost of collision safety or feature precedence. Use a geometric validator before accepting an optimized order.",
+    "source_id": "smid_cnc_handbook_2008",
+    "reliability": "B",
+    "tags": [
+      "order",
+      "tool-change",
+      "retract",
+      "travel",
+      "optimization"
+    ],
+    "data": {
+      "operations": [
+        "profiling",
+        "pocketing",
+        "drilling"
+      ],
+      "objective": "cycle-time"
+    }
+  },
+  {
+    "id": "rule_fixture_rigidity",
+    "kind": "validation",
+    "title": "Fixture rigidity and tool reach",
+    "body": "Check workholding rigidity, fixture clearance and tool L/D before optimizing speed. A long, thin tool or a weakly held part will chatter or deflect before it reaches the nominal feeds. Include holder/spindle clearance and the full swept path in collision checks, not just the tool tip.",
+    "source_id": "kalpakjian_manufacturing_2014",
+    "reliability": "A",
+    "tags": [
+      "fixture",
+      "rigidity",
+      "L/D",
+      "collision",
+      "chatter"
+    ],
+    "data": {
+      "materials": [
+        "plastic",
+        "wood",
+        "aluminum"
+      ],
+      "checks": [
+        "collision",
+        "deflection",
+        "chatter"
+      ]
+    }
+  },
+  {
+    "id": "rule_cooling_dust",
+    "kind": "validation",
+    "title": "Cooling, mist and dust extraction",
+    "body": "Cooling is process-dependent: plastics often need air blast to avoid melting and chip welding; wood needs dust extraction; aluminium often uses air blast or mist to evacuate chips. Flood coolant may be inappropriate for wood or some plastics. Check machine and material compatibility before recommending a cooling mode.",
+    "source_id": "onsrud_routing_plastics_wood",
+    "reliability": "B",
+    "tags": [
+      "cooling",
+      "air-blast",
+      "mist",
+      "dust",
+      "safety"
+    ],
+    "data": {
+      "materials": [
+        "plastic",
+        "wood",
+        "aluminum"
+      ],
+      "checks": [
+        "cooling-compatibility"
+      ]
+    }
+  },
+  {
+    "id": "rule_validate_before_export",
+    "kind": "validation",
+    "title": "Validate before G-code",
+    "body": "Every proposed plan must pass: machine envelope, tool reach, holder/spindle clearance, fixture collision, stock removal simulation, feed/spindle limits and post-processor invariants. The LLM may suggest; the deterministic checker decides. Never send unverified G-code to a machine.",
+    "source_id": "machinerys_handbook_31_2020",
+    "reliability": "A",
+    "tags": [
+      "safety",
+      "validation",
+      "simulation",
+      "post"
+    ],
+    "data": {
+      "checks": [
+        "envelope",
+        "collision",
+        "reach",
+        "simulation",
+        "post"
+      ]
+    }
+  },
+  {
+    "id": "rule_record_outcomes",
+    "kind": "outcome",
+    "title": "Record outcomes to improve the knowledge base",
+    "body": "After a job, record material batch, tool, actual parameters, cycle time, surface finish, wear, failures and any override. These outcomes are the only way to calibrate the deterministic feed/wear models and to teach the retriever which sources actually work on your machine. Keep the evidence link to the original source and the decision record.",
+    "source_id": "iso_3685_turning_tool_life",
+    "reliability": "A",
+    "tags": [
+      "outcome",
+      "learning",
+      "wear",
+      "calibration",
+      "feedback"
+    ],
+    "data": {
+      "fields": [
+        "material",
+        "tool",
+        "parameters",
+        "cycle_time",
+        "wear",
+        "finish",
+        "failures"
+      ]
+    }
+  },
+  {
+    "id": "formula_chip_load_hm",
+    "kind": "parameter",
+    "title": "Chip load and maximum chip thickness",
+    "body": "Feed per tooth: fz = vf / (z * n), with vf in mm/min, n in rpm and z flutes. The real constraint is maximum chip thickness hm, not the nominal mm/min: hm depends on radial engagement and tool geometry. At low radial engagement the chip is thinner, so a feed that looks safe can become rubbing. Compute hm and validate against the material/tool source, machine limits and simulation.",
+    "source_id": "nptel_manufacturing_processes_ii",
+    "reliability": "B",
+    "tags": [
+      "formula",
+      "chip-load",
+      "hm",
+      "feeds",
+      "engagement"
+    ],
+    "data": {
+      "materials": [
+        "wood",
+        "plastic",
+        "aluminum"
+      ],
+      "operations": [
+        "milling"
+      ],
+      "unit": "mm/tooth"
+    }
+  },
+  {
+    "id": "formula_kienzle",
+    "kind": "parameter",
+    "title": "Kienzle specific cutting force and power",
+    "body": "Kienzle: Fc = kc * b * h^(1 - mc), where b is the width of cut, h the chip thickness, kc the specific cutting force and mc the material exponent. Indicative kc ranges from the user map: soft wood ~10-30 N/mm^2, aluminium ~700-900 N/mm^2, steel ~1700-2100 N/mm^2. These are starting values, not a substitute for material/tool data. Power: P[kW] = Fc[N] * vc[m/min] / 60000. Compare P with spindle power before cutting.",
+    "source_id": "user_verified_map_2026",
+    "reliability": "B",
+    "tags": [
+      "formula",
+      "Kienzle",
+      "force",
+      "power",
+      "kc"
+    ],
+    "data": {
+      "materials": [
+        "wood",
+        "plastic",
+        "aluminum"
+      ],
+      "unit": "N, mm, kW",
+      "warning": "indicative ranges; calibrate"
+    }
+  },
+  {
+    "id": "formula_power_budget",
+    "kind": "rule",
+    "title": "Power budget before a pass",
+    "body": "Compute the cutting power P = Fc * vc / 60000 (kW) and compare it with the spindle's usable power at the chosen rpm. For a 150 W class spindle, leave margin for friction, tool dulling and machine losses. If the pass exceeds the budget, reduce radial/axial engagement, feed or depth, or choose a smaller/more suitable cutter. Do not rely on spindle power alone: rigidity and chip evacuation can fail first.",
+    "source_id": "nptel_manufacturing_processes_ii",
+    "reliability": "B",
+    "tags": [
+      "power",
+      "spindle",
+      "150W",
+      "feasibility",
+      "safety"
+    ],
+    "data": {
+      "materials": [
+        "wood",
+        "plastic",
+        "aluminum"
+      ],
+      "checks": [
+        "power-budget"
+      ]
+    }
+  },
+  {
+    "id": "formula_taylor",
+    "kind": "rule",
+    "title": "Taylor tool-life sensitivity",
+    "body": "Taylor: v * T^n = C, with v cutting speed, T tool life and n/C material/tool-dependent. It is a sensitivity law, not an exact life predictor: a small speed increase can cut life sharply. Use it to reason about wear and to calibrate against measured tool life (ISO 8688 for milling), not to promise a specific life.",
+    "source_id": "iso_8688_milling_tool_life",
+    "reliability": "A",
+    "tags": [
+      "formula",
+      "Taylor",
+      "tool-life",
+      "wear",
+      "speed"
+    ],
+    "data": {
+      "operations": [
+        "milling",
+        "drilling"
+      ],
+      "warning": "calibrate n and C"
+    }
+  },
+  {
+    "id": "formula_scallop",
+    "kind": "parameter",
+    "title": "Ball-nose scallop height",
+    "body": "For a ball-nose finishing pass, residual scallop height is approximately h ~= ae^2 / (8R), where ae is stepover and R is ball radius. Invert it to choose stepover from the allowed scallop: ae ~= sqrt(8 * R * h). Validate on the real surface and with the machine's finishing capability; cutter deflection and vibration can dominate.",
+    "source_id": "sandvik_metal_cutting_technology",
+    "reliability": "B",
+    "tags": [
+      "formula",
+      "scallop",
+      "ball-nose",
+      "finishing",
+      "stepover"
+    ],
+    "data": {
+      "operations": [
+        "finishing",
+        "3d"
+      ],
+      "unit": "mm"
+    }
+  },
+  {
+    "id": "rule_min_chip_thickness",
+    "kind": "rule",
+    "title": "Avoid rubbing: minimum chip thickness",
+    "body": "If the chip is too thin, the edge rubs and heat builds instead of cutting. This is especially damaging in plastics (melting/welding) and aluminium (built-up edge). Use hm, not just fz, and check that the chosen feed produces a real chip at the actual radial engagement. When in doubt, increase feed and reduce speed/engagement, then validate.",
+    "source_id": "nptel_metal_cutting_machine_tools",
+    "reliability": "B",
+    "tags": [
+      "minimum-chip-thickness",
+      "rubbing",
+      "plastics",
+      "aluminum",
+      "wear"
+    ],
+    "data": {
+      "materials": [
+        "plastic",
+        "aluminum",
+        "wood"
+      ],
+      "operations": [
+        "milling"
+      ]
+    }
+  },
+  {
+    "id": "rule_doe_optimization",
+    "kind": "rule",
+    "title": "Optimize parameters with DOE, not one-factor guessing",
+    "body": "Use design of experiments / response surface (Taguchi, RSM) when tuning parameters: vary speed, feed, radial and axial engagement together, measure cycle time, surface finish, burr and wear, and fit a model. One-factor-at-a-time tuning misses interactions and wastes material. Start with a screening design, then refine with a response surface.",
+    "source_id": "mit_2_830j_control_manufacturing",
+    "reliability": "B",
+    "tags": [
+      "DOE",
+      "RSM",
+      "Taguchi",
+      "optimization",
+      "experiment"
+    ],
+    "data": {
+      "materials": [
+        "wood",
+        "plastic",
+        "aluminum"
+      ],
+      "method": "DOE/RSM"
+    }
+  },
+  {
+    "id": "rule_stability_lobes",
+    "kind": "rule",
+    "title": "Chatter and stability lobes",
+    "body": "Chatter is a dynamic instability between tool and workpiece. Stability lobes map spindle speed to stable depth of cut; they depend on the tool-holder-machine frequency response and the radial engagement. Measuring the FRF (hammer test) is better than guessing. Without measurement, use conservative L/D, reduce radial engagement, and validate by listening/measuring. Do not treat a lobe chart from another machine as valid.",
+    "source_id": "user_verified_map_2026",
+    "reliability": "B",
+    "tags": [
+      "chatter",
+      "stability",
+      "lobes",
+      "FRF",
+      "dynamics"
+    ],
+    "data": {
+      "checks": [
+        "stability",
+        "FRF",
+        "L/D"
+      ]
+    }
+  },
+  {
+    "id": "rule_free_sources_only",
+    "kind": "validation",
+    "title": "Prefer free/accessible sources, keep paywalled metadata separate",
+    "body": "The active knowledge base should be searchable from free/open sources. Paywalled books and papers stay in the catalog as metadata (DOI/ISBN/publisher) but are excluded from free-only retrieval until the user has a licensed copy. This keeps citations honest and avoids redistributing copyrighted text.",
+    "source_id": "user_verified_map_2026",
+    "reliability": "B",
+    "tags": [
+      "policy",
+      "sources",
+      "copyright",
+      "free"
+    ],
+    "data": {
+      "policy": "free-only retrieval"
+    }
+  }
+]

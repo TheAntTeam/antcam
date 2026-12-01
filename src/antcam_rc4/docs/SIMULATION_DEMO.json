@@ -1,0 +1,91 @@
+{
+  "backend": "prism_mesh",
+  "stock": {
+    "min_x": 0.0,
+    "min_y": 0.0,
+    "max_x": 60.0,
+    "max_y": 40.0,
+    "top_z": 10.0,
+    "bottom_z": 0.0
+  },
+  "settings": {
+    "base_cell_mm": 10.0,
+    "min_cell_mm": 2.5,
+    "layer_height_mm": 2.0,
+    "max_cells": 200000,
+    "boundary_buffer_mm": null,
+    "min_triangle_area_mm2": 1e-05,
+    "quad_segs": 32
+  },
+  "tool": {
+    "kind": "flat",
+    "diameter_mm": 4.0
+  },
+  "moves": 5,
+  "cut_length_mm": 130.0,
+  "removed_volume_mm3": 943.0294813773471,
+  "rest_excess_mm3": 7576.970518622652,
+  "engagement": {
+    "sample_count": 5,
+    "avg_radial_fraction": 0.862984572871172,
+    "max_radial_fraction": 0.9983943930356184,
+    "avg_axial_engagement_mm": 2.0
+  },
+  "collisions": [],
+  "fingerprint": "6a1de86fb20332a603cd6e7cac86fe27b24d8586976a0099754a3b7ee961bc58",
+  "layers": [
+    {
+      "z0": 0.0,
+      "z1": 2.0,
+      "prisms": 234,
+      "volume_mm3": 4800.0,
+      "deleted_cells": 0,
+      "boundary_cells": 0,
+      "full_cells": 234,
+      "warnings": []
+    },
+    {
+      "z0": 2.0,
+      "z1": 4.0,
+      "prisms": 234,
+      "volume_mm3": 4800.0,
+      "deleted_cells": 0,
+      "boundary_cells": 0,
+      "full_cells": 234,
+      "warnings": []
+    },
+    {
+      "z0": 4.0,
+      "z1": 6.0,
+      "prisms": 234,
+      "volume_mm3": 4800.0,
+      "deleted_cells": 0,
+      "boundary_cells": 0,
+      "full_cells": 234,
+      "warnings": []
+    },
+    {
+      "z0": 6.0,
+      "z1": 8.0,
+      "prisms": 465,
+      "volume_mm3": 3856.970518622652,
+      "deleted_cells": 134,
+      "boundary_cells": 0,
+      "full_cells": 234,
+      "warnings": []
+    },
+    {
+      "z0": 8.0,
+      "z1": 10.0,
+      "prisms": 218,
+      "volume_mm3": 3720.0,
+      "deleted_cells": 202,
+      "boundary_cells": 27,
+      "full_cells": 139,
+      "warnings": []
+    }
+  ],
+  "warnings": [
+    "rest material remains above target"
+  ]
+}

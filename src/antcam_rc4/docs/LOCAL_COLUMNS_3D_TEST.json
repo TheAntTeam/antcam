@@ -1,0 +1,16 @@
+{
+  "columns": 832,
+  "removed_columns": 0,
+  "cut_columns": 476,
+  "tip_z_mm": 8.5,
+  "initial_volume_mm3": 11690.51921650371,
+  "remaining_volume_mm3": 11127.655382248675,
+  "removed_volume_mm3": 562.8638342550348,
+  "checks": {
+    "area_preserved": true,
+    "volume_conserved": true,
+    "top_within_stock": true,
+    "covered_top_at_or_below_stock": true,
+    "outside_stock_untouched": true
+  }
+}

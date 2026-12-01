@@ -1,0 +1,15 @@
+{
+  "all_columns": 672,
+  "removed_columns": 316,
+  "touched_columns": 160,
+  "untouched_columns": 196,
+  "removed_volume_mm3": 1975.0,
+  "remaining_volume_mm3": 2701.2076866014845,
+  "tip_z_mm": 6.0,
+  "checks": {
+    "removed_fully_inside_tool": true,
+    "touched_kept": true,
+    "no_clipping_on_kept": true,
+    "all_columns_classified": true
+  }
+}

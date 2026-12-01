@@ -1,0 +1,22 @@
+{
+  "z_levels": [
+    8.5,
+    9.0,
+    9.5,
+    10.0
+  ],
+  "columns": 2064,
+  "removed": 1104,
+  "touched_sources": 468,
+  "initial_volume_mm3": 11690.51921650371,
+  "remaining_volume_mm3": 11047.506158563796,
+  "removed_volume_mm3": 643.0130579399138,
+  "profile": "ball",
+  "checks": {
+    "z_plane_at_path": true,
+    "refined_above": true,
+    "volume_conserved": true,
+    "removed_above_path": true,
+    "clipped_outside_tool": true
+  }
+}

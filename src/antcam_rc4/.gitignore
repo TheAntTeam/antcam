@@ -1,0 +1,10 @@
+# SolidCraft checkout used to build the Rust binding (bootstrap it, do not commit it).
+third_party/solidcraft/
+
+# Rust/PyO3 build artifacts
+bindings/solidcraft-py/target/
+bindings/solidcraft-py/dist/
+bindings/solidcraft-py/*.so
+bindings/solidcraft-py/*.pyd
+bindings/solidcraft-py/*.dylib
+bindings/solidcraft-py/*.dll

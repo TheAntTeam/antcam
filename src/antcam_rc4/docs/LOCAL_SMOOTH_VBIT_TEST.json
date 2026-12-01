@@ -1,0 +1,18 @@
+{
+  "columns": 122203,
+  "removed_sources": 0,
+  "touched_sources": 35840,
+  "initial_volume_mm3": 9211.029215495675,
+  "remaining_volume_mm3": 8796.118572508893,
+  "removed_volume_mm3": 414.9106429867825,
+  "profile": "vbit",
+  "fine_cell_mm": 0.15,
+  "cut_columns": 35840,
+  "stock_columns": 86363,
+  "checks": {
+    "volume_conserved": true,
+    "continuous_top": true,
+    "top_within_stock": true,
+    "no_removed_volume_below_path": true
+  }
+}

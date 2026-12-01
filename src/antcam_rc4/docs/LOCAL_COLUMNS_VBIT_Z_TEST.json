@@ -1,0 +1,27 @@
+{
+  "z_levels": [
+    6.0,
+    6.5,
+    7.0,
+    7.5,
+    8.0,
+    8.5,
+    9.0,
+    9.5,
+    10.0
+  ],
+  "columns": 5390,
+  "removed": 1398,
+  "touched_sources": 228,
+  "initial_volume_mm3": 9211.029215495675,
+  "remaining_volume_mm3": 8730.709537134067,
+  "removed_volume_mm3": 480.31967836160766,
+  "profile": "vbit",
+  "checks": {
+    "z_plane_at_path": true,
+    "refined_above": true,
+    "volume_conserved": true,
+    "removed_above_path": true,
+    "clipped_outside_tool": true
+  }
+}
