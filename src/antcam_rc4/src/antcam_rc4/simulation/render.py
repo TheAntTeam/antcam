@@ -133,6 +133,63 @@ def _fan_indices(count: int) -> tuple[tuple[int, int, int], ...]:
     return tuple((0, index, index + 1) for index in range(1, count - 1))
 
 
+def _point_in_triangle(
+    p: tuple[float, float], a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]
+) -> bool:
+    def sign(p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float]) -> float:
+        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
+
+    d1 = sign(p, a, b)
+    d2 = sign(p, b, c)
+    d3 = sign(p, c, a)
+    has_neg = d1 < -1e-12 or d2 < -1e-12 or d3 < -1e-12
+    has_pos = d1 > 1e-12 or d2 > 1e-12 or d3 > 1e-12
+    return not (has_neg and has_pos)
+
+
+def _ear_clip_indices(base: list[tuple[float, float]]) -> tuple[tuple[int, int, int], ...]:
+    """Ear clipping for a simple (possibly concave) polygon; returns () when degenerate."""
+    count = len(base)
+    if count < 3:
+        return ()
+    if count == 3:
+        return ((0, 1, 2),)
+    area = 0.0
+    for index in range(count):
+        ax, ay = base[index]
+        bx, by = base[(index + 1) % count]
+        area += ax * by - bx * ay
+    if abs(area) < 1e-12:
+        return ()
+    ccw = area > 0.0
+    indices = list(range(count))
+    result: list[tuple[int, int, int]] = []
+    guard = 0
+    while len(indices) > 3 and guard < count * 64:
+        guard += 1
+        clipped = False
+        size = len(indices)
+        for position in range(size):
+            prev = indices[(position - 1) % size]
+            curr = indices[position]
+            nxt = indices[(position + 1) % size]
+            a, b, c = base[prev], base[curr], base[nxt]
+            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            if (ccw and cross <= 1e-12) or (not ccw and cross >= -1e-12):
+                continue
+            if any(j not in (prev, curr, nxt) and _point_in_triangle(base[j], a, b, c) for j in indices):
+                continue
+            result.append((prev, curr, nxt))
+            indices.pop(position)
+            clipped = True
+            break
+        if not clipped:
+            return ()
+    if len(indices) == 3:
+        result.append((indices[0], indices[1], indices[2]))
+    return tuple(result)
+
+
 def _add_smooth_column(
     positions: list[Point3],
     triangles: list[tuple[int, int, int]],
@@ -144,42 +201,46 @@ def _add_smooth_column(
     count = len(top)
     if count < 3:
         return
-    # The top tuple has the same vertex order as the footprint polygon, so convex columns
-    # (the common case) build entirely from ``top`` with no Shapely and no coord lookups.
+    # The top tuple has the same vertex order as the footprint polygon, so we build straight
+    # from ``top``: fan for convex columns, ear clipping for concave ones (Shapely only as a
+    # last resort for degenerate footprints).
     base = [(float(x), float(y)) for x, y, _ in top]
     z0 = column.z0
+    zs = [float(z) for _, _, z in top]
     if _is_convex(base):
-        zs = [float(z) for _, _, z in top]
-        for i, j, k in _fan_indices(count):
-            add_triangle(
-                positions,
-                triangles,
-                ((base[i][0], base[i][1], zs[i]), (base[j][0], base[j][1], zs[j]), (base[k][0], base[k][1], zs[k])),
-            )
-            add_triangle(
-                positions,
-                triangles,
-                ((base[k][0], base[k][1], z0), (base[j][0], base[j][1], z0), (base[i][0], base[i][1], z0)),
-            )
-        if sides:
-            for index in range(count):
-                nxt = (index + 1) % count
-                ax, ay = base[index]
-                bx, by = base[nxt]
-                a0 = (ax, ay, z0)
-                b0 = (bx, by, z0)
-                b1 = (bx, by, zs[nxt])
-                a1 = (ax, ay, zs[index])
-                add_triangle(positions, triangles, (a0, b0, b1))
-                add_triangle(positions, triangles, (a0, b1, a1))
-        return
-
-    top_map = {(round(x, 7), round(y, 7)): z for x, y, z in top}
-    for triangle in base_triangles(base):
-        top_pts = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
-        bottom = [(x, y, z0) for x, y in triangle]
-        add_triangle(positions, triangles, (top_pts[0], top_pts[1], top_pts[2]))
-        add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
+        tri_indices = _fan_indices(count)
+    else:
+        tri_indices = _ear_clip_indices(base)
+        if not tri_indices:
+            top_map = {(round(x, 7), round(y, 7)): z for x, y, z in top}
+            for triangle in base_triangles(base):
+                top_pts = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
+                bottom = [(x, y, z0) for x, y in triangle]
+                add_triangle(positions, triangles, (top_pts[0], top_pts[1], top_pts[2]))
+                add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
+            if sides:
+                for index in range(count):
+                    nxt = (index + 1) % count
+                    ax, ay = base[index]
+                    bx, by = base[nxt]
+                    a0 = (ax, ay, z0)
+                    b0 = (bx, by, z0)
+                    b1 = (bx, by, top_map.get((round(bx, 7), round(by, 7)), column.top_z_min))
+                    a1 = (ax, ay, top_map.get((round(ax, 7), round(ay, 7)), column.top_z_min))
+                    add_triangle(positions, triangles, (a0, b0, b1))
+                    add_triangle(positions, triangles, (a0, b1, a1))
+            return
+    for i, j, k in tri_indices:
+        add_triangle(
+            positions,
+            triangles,
+            ((base[i][0], base[i][1], zs[i]), (base[j][0], base[j][1], zs[j]), (base[k][0], base[k][1], zs[k])),
+        )
+        add_triangle(
+            positions,
+            triangles,
+            ((base[k][0], base[k][1], z0), (base[j][0], base[j][1], z0), (base[i][0], base[i][1], z0)),
+        )
     if not sides:
         return
     for index in range(count):
@@ -188,8 +249,8 @@ def _add_smooth_column(
         bx, by = base[nxt]
         a0 = (ax, ay, z0)
         b0 = (bx, by, z0)
-        b1 = (bx, by, top_map.get((round(bx, 7), round(by, 7)), column.top_z_min))
-        a1 = (ax, ay, top_map.get((round(ax, 7), round(ay, 7)), column.top_z_min))
+        b1 = (bx, by, zs[nxt])
+        a1 = (ax, ay, zs[index])
         add_triangle(positions, triangles, (a0, b0, b1))
         add_triangle(positions, triangles, (a0, b1, a1))
 

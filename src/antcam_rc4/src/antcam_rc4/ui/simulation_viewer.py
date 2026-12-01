@@ -7,10 +7,9 @@ No kernel and no STEP import: it consumes only ``RenderScene`` objects produced 
 from __future__ import annotations
 
 from collections import OrderedDict
-from threading import Thread
 
 import numpy as np
-from PySide6.QtCore import QObject, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QMatrix4x4, QMouseEvent, QOpenGLContext, QWheelEvent
 from PySide6.QtOpenGL import (
     QOpenGLBuffer,
@@ -26,6 +25,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QMainWindow,
+    QProgressDialog,
     QPushButton,
     QSlider,
     QToolBar,
@@ -130,15 +130,25 @@ def _expanded_colors(mesh: RenderMesh, triangles: np.ndarray, count: int) -> np.
     return np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (count, 1))
 
 
-def _precompute_meshes(timeline: SimulationTimeline) -> tuple[tuple[RenderMesh, ...], ...]:
-    """Build every playback frame's material meshes (the expensive part) off the UI thread."""
-    return tuple(material_meshes(frame.snapshot) for frame in timeline.frames)
+def _build_meshes_with_dialog(parent: QWidget, timeline: SimulationTimeline) -> tuple[tuple[RenderMesh, ...], ...]:
+    """Build all playback meshes up front with a modal progress dialog.
 
-
-class _MeshResultBridge(QObject):
-    """Marshals the precomputed meshes from a worker thread back to the UI thread."""
-
-    ready = Signal(object)  # (generation, meshes)
+    Building them once avoids the previous slow fallback path (a fresh Shapely mesh per frame
+    on the UI thread); the modal dialog communicates the one-time cost instead.
+    """
+    total = len(timeline.frames)
+    dialog = QProgressDialog("Preparing simulation frames…", "", 0, total, parent)
+    dialog.setWindowTitle("AntCAM")
+    dialog.setWindowModality(Qt.WindowModality.WindowModal)
+    dialog.setMinimumDuration(0)
+    dialog.setCancelButton(None)
+    dialog.setValue(0)
+    meshes: list[tuple[RenderMesh, ...]] = []
+    for index, frame in enumerate(timeline.frames):
+        meshes.append(material_meshes(frame.snapshot))
+        dialog.setValue(index + 1)
+    dialog.close()
+    return tuple(meshes)
 
 
 def _mesh_vertices(mesh: RenderMesh) -> np.ndarray:
@@ -440,9 +450,6 @@ class SimulationPanel(QWidget):
         self._syncing_slider = False
         self._playing = False
         self._material_meshes: tuple[tuple[RenderMesh, ...], ...] | None = None
-        self._mesh_generation = 0
-        self._mesh_bridge = _MeshResultBridge(self)
-        self._mesh_bridge.ready.connect(self._on_meshes_ready)
 
         self._viewer = SimulationViewer(self)
         self._demo_combo = QComboBox(self)
@@ -526,26 +533,9 @@ class SimulationPanel(QWidget):
         self._timeline = timeline
         self._tool = tool
         self._scene_cache.clear()
-        self._material_meshes = None
-        self._start_mesh_precompute(timeline)
+        self._material_meshes = _build_meshes_with_dialog(self, timeline)
         self._slider.setRange(0, max(0, len(timeline.frames) - 1))
         self._show_frame(0, fit=True)
-
-    def _start_mesh_precompute(self, timeline: SimulationTimeline) -> None:
-        self._mesh_generation += 1
-        generation = self._mesh_generation
-
-        def work() -> None:
-            self._mesh_bridge.ready.emit((generation, _precompute_meshes(timeline)))
-
-        Thread(target=work, daemon=True).start()
-
-    def _on_meshes_ready(self, payload: tuple[int, tuple[tuple[RenderMesh, ...], ...]]) -> None:
-        generation, meshes = payload
-        if generation != self._mesh_generation:
-            return  # superseded by a newer load
-        self._material_meshes = meshes
-        self._refresh_scene()
 
     def _show_frame(self, index: int, *, fit: bool = False) -> None:
         timeline, tool = self._timeline, self._tool
@@ -653,10 +643,7 @@ class SimulationWindow(QMainWindow):
         self._index = 0
         self._scene_cache = _SceneCache()
         self._material_meshes: tuple[tuple[RenderMesh, ...], ...] | None = None
-        self._mesh_generation = 0
-        self._mesh_bridge = _MeshResultBridge(self)
-        self._mesh_bridge.ready.connect(self._on_meshes_ready)
-        self._start_mesh_precompute(timeline)
+        self._build_meshes(timeline)
         self.setWindowTitle("AntCAM RC4 — simulation")
         self.resize(1180, 760)
         self._viewer = SimulationViewer(self)
@@ -681,21 +668,8 @@ class SimulationWindow(QMainWindow):
         self.statusBar().addWidget(self._status, 1)
         self._show_frame(0, fit=True)
 
-    def _start_mesh_precompute(self, timeline: SimulationTimeline) -> None:
-        self._mesh_generation += 1
-        generation = self._mesh_generation
-
-        def work() -> None:
-            self._mesh_bridge.ready.emit((generation, _precompute_meshes(timeline)))
-
-        Thread(target=work, daemon=True).start()
-
-    def _on_meshes_ready(self, payload: tuple[int, tuple[tuple[RenderMesh, ...], ...]]) -> None:
-        generation, meshes = payload
-        if generation != self._mesh_generation:
-            return  # superseded by a newer load
-        self._material_meshes = meshes
-        self._refresh_scene()
+    def _build_meshes(self, timeline: SimulationTimeline) -> None:
+        self._material_meshes = _build_meshes_with_dialog(self, timeline)
 
     def _show_frame(self, index: int, *, fit: bool = False) -> None:
         index = max(0, min(index, len(self._timeline.frames) - 1))
