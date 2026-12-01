@@ -3,7 +3,7 @@
 > **Unica fonte per lo stato dei moduli.** Aggiornala nello stesso commit che cambia lo stato.
 > Visione e direttive: `CAM_VISION_REPORT.md`. Piano corrente: `PLAN_RC4_STABILIZATION.md`.
 >
-> Ultimo aggiornamento: 2026-12-01 (fasi 1–3 del piano di stabilizzazione completate).
+> Ultimo aggiornamento: 2026-12-01 (fasi 1–4 del piano di stabilizzazione completate).
 
 ## Livelli di maturità
 
@@ -25,10 +25,10 @@
 | `ui/` | integrato | ~1.800 | `test_ui_smoke.py` | viewer sul kernel con spigoli B-rep ed evidenziazione feature; tab Simulation su job **demo** |
 | `features/` | integrato | ~2.850 | `test_features.py` (13), `test_part.py` | fori, tasche, slot, contorni, boss, smussi; lista in UI, selezione → facce evidenziate |
 | `toolpath/` | testato | 1.665 | `test_area_clearing.py`, `test_toolpath_phase3.py`, `test_tool_capabilities.py` | primitive 2D (clearing, rest, finishing, trocoidale, ordering); niente Z, niente `Move` |
-| `simulation/` — contratti, runner, timeline, render | integrato | — | `test_simulation_*.py` | usati dalla tab Simulation |
-| `simulation/` — backend `smooth_columns` | integrato | — | `test_smooth_columns_backend.py` | backend della UI |
-| `simulation/` — backend `heightfield`, `prism_mesh` | testato | — | `test_heightfield_backend.py`, `test_prism_mesh_backend.py` | registrati, non usati dal prodotto (ADR-002 in fase 4) |
-| `simulation/` — `local_*`, `layered`, `planar`, `swept_tube` | prototipo | ~1.500 | test dedicati | da spostare fuori dal package (fase 4) |
+| `simulation/` — contratti, runner, timeline, render | integrato | ~3.450 (con backend) | `test_simulation_*.py`, `test_backend_contract.py` | contratto comune ai backend di produzione |
+| `simulation/` — backend `heightfield` | testato | ~500 | `test_heightfield_backend.py`, `test_backend_contract.py` | **verifica** (ADR-002); renderizzabile; non ancora usato dalla UI |
+| `simulation/` — backend `smooth_columns` | integrato (solo vista) | ~510 | `test_smooth_columns_backend.py`, `test_backend_contract.py` | playback UI; una Z per mossa (xfail documentato) |
+| `simulation/experimental/` | prototipo | ~2.600 | `tests/experimental/` (marker `experimental`) | `prism_mesh`, `local_*`, `layered`, `planar`, `swept_tube`; fuori dall'API |
 | `calculators/` | integrato (CLI) | 1.122 | `test_calculators.py` | `antcam-calc`; non collegato a un planner |
 | `tooling/` | integrato (CLI) | 1.295 | `test_tooling.py` | `antcam-tool`; usura e sostituzione |
 | `knowledge/` | integrato (CLI) | 978 | `test_knowledge.py` | `antcam-kb`, SQLite FTS5 |
@@ -45,7 +45,7 @@
 |---|---|
 | `ruff check` / `ruff format --check` | verde |
 | `ty check` (src, tests, tools) | verde |
-| `pytest` | 136 passati |
+| `pytest` | 150 passati + 1 xfail documentato (24 `experimental`) |
 | `cargo test` kernel + geom | ~1.060 passati (~10 min) |
 | CI | `ci.yml` (ruff, ty, pytest), `kernel.yml` (cargo test su modifiche al kernel) |
 
@@ -54,6 +54,8 @@
 - **Densità mesh** del mesher kernel su cilindri e piani (es. cilindro 48k triangoli contro 1,4k di OCP):
   parametri adattivi o intervento sul mesher (`reports/kernel/STEP_IMPORT_BENCH.md`).
 - **Picking** di facce dal viewport (click → face id via `tri_face`): roadmap B.
+- **Vista della simulazione** derivata dallo stato di verifica (realistica e leggera): ricerca in corso,
+  sostituirà `smooth_columns` (ADR-002 §3).
 - Rinomina modulo `antcam_solidcraft` → `antcam_kernel` (opzionale, piano §1.2 punto 4).
 
 ## Piano di stabilizzazione
@@ -63,5 +65,5 @@
 | 1 — Messa in sicurezza e riproducibilità | completata |
 | 2 — Igiene di repository e documentazione | completata (riordino report in `docs/` rimandato alla fase 4) |
 | 3 — Kernel unico, rimozione OCP | completata |
-| 4 — Consolidamento simulazione | da fare |
+| 4 — Consolidamento simulazione | completata (ADR-002) |
 | 5 — Walking skeleton end-to-end | da fare |

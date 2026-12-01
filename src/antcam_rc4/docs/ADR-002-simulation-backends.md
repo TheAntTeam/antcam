@@ -1,0 +1,68 @@
+# ADR-002 — Backend di simulazione: heightfield per la verifica, smooth_columns solo per la vista
+
+- Stato: **accettato** (2026-12-01, fase 4 di `PLAN_RC4_STABILIZATION.md`; decisione D4)
+- Dati: [`reports/simulation/BACKEND_BENCH.md`](reports/simulation/BACKEND_BENCH.md)
+- Supera le scelte di backend in `PLAN_WEEK_3_HEIGHTFIELD.md` e
+  [`reports/simulation/PRISM_MESH_PARETO.md`](reports/simulation/PRISM_MESH_PARETO.md)
+
+---
+
+## 1. Contesto
+
+`simulation/` conteneva tre backend registrati (`heightfield`, `prism_mesh`, `smooth_columns`), sei
+moduli prototipo esportati come API pubblica e tre documenti con tre scelte diverse. Il planner e la
+validazione (fase 5) hanno bisogno di **un** backend di riferimento le cui metriche (volume rimosso,
+materiale residuo, engagement, collisioni) siano affidabili su qualsiasi sequenza di mosse.
+
+Benchmark su cinque job (tasca raster, incisione V-bit, passate ball, rampa 3D, forature) rispetto
+a un riferimento indipendente:
+
+| Backend | Errore volume (5 job) | Tempo per job | Mosse 3D | Setup |
+|---|---|---|---|---|
+| heightfield 0,25 mm | −5,0% … +0,0% (rampa −5%) | ~0,05 s | sì | immediato, streaming |
+| heightfield 0,10 mm | −0,0% … +1,1% | ~0,3 s | sì | immediato, streaming |
+| smooth_columns | −2,7% … **+55,5%** | 0,2–3 s | **no** (una Z per mossa) | richiede tutte le mosse |
+| prism_mesh | **−50%** … +55,5% | 3–95 s | no | richiede FeatureGraph |
+
+## 2. Decisione
+
+1. **`heightfield` è il backend di verifica e l'unica fonte di verità** per metriche e decisioni:
+   volume rimosso, rest map, engagement, collisioni. Planner, validazione e gate di esportazione
+   (fase 5) usano solo questo backend.
+   - Risoluzione di default 0,25 mm per l'interattività; 0,10 mm (o più fine) per la validazione
+     prima dell'export.
+2. **`smooth_columns` è un backend di sola visualizzazione** per il playback in UI, finché non esiste
+   una vista derivata dallo stato di verifica. Limiti noti e documentati:
+   - una quota per mossa: rampe ed elica sono sbagliate (test `xfail` strict in
+     `tests/test_backend_contract.py`);
+   - richiede tutte le mosse alla costruzione (non è incrementale/streaming).
+   Nessuna metrica di `smooth_columns` può alimentare decisioni, warning di sicurezza o report.
+3. **`prism_mesh` e i prototipi** (`local_columns*`, `local_shell`, `layered`, `planar`, `swept_tube`,
+   `feature_mesh`, `mesh`) passano in `simulation/experimental/`: fuori dall'API pubblica, non
+   importabili dal codice di prodotto (guardia `tests/test_architecture.py`), test con marker
+   `experimental`, report in `reports/simulation/`.
+4. **Confini**: il core di simulazione non importa Qt. Il viewer di playback è un entry point UI
+   (`antcam-sim-view`); `antcam-sim` produce solo report JSON/PNG.
+5. **Contratto comune**: ogni backend di produzione deve passare `tests/test_backend_contract.py`
+   (volume esatto su passata a Z costante, determinismo, rest state, collisioni, rendering).
+
+## 3. Direzione
+
+L'obiettivo di prodotto è una simulazione **aderente alla realtà nell'aspetto e computazionalmente
+leggera**, in cui ciò che si vede è ciò che è stato verificato. Due rappresentazioni divergenti
+(una per i numeri, una per gli occhi) sono una soluzione transitoria.
+
+Prossimo passo: ricerca su rappresentazioni del materiale e tecniche di rendering che uniscano
+accuratezza e leggerezza (heightfield multi-risoluzione/quadtree, dexel/tri-dexel, indici spaziali,
+estrazione di superfici e normali, GPU), con l'obiettivo di sostituire `smooth_columns` con una vista
+derivata dallo stato di verifica. Gli esiti andranno in un ADR successivo.
+
+## 4. Conseguenze
+
+- Positive: una sola fonte di verità per le metriche; API pubblica ridotta (le esportazioni di
+  `simulation/__init__.py` passano da ~75 a ~40 nomi); codice di prodotto ~3,5k righe invece di ~6k (~2,6k in `experimental/`);
+  il core è testabile senza display.
+- Negative: in UI la vista (`smooth_columns`) e la verifica (`heightfield`) possono divergere sulle
+  mosse 3D fino alla sostituzione della vista; la UI oggi mostra solo job demo a Z costante.
+- Il rendering dell'heightfield (`render.heightfield_to_mesh`) esiste già ma mostra le pareti
+  verticali come rampe larghe una cella: è il limite visivo da risolvere con la ricerca.

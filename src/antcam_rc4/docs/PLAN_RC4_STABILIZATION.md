@@ -1,6 +1,6 @@
 # Piano RC4 — Stabilizzazione e consolidamento
 
-> Stato: **approvato**; fasi 1–3 completate il 2026-12-01 (vedi §5 *Avanzamento*).
+> Stato: **approvato**; fasi 1–4 completate il 2026-12-01 (vedi §5 *Avanzamento*).
 > Scopo: chiudere i problemi strutturali di RC4 prima di proseguire la roadmap
 > (Fase B — 2.5D CAM di `CAM_VISION_REPORT.md`).
 > Decisione di contesto: **RC4 è l'unico prodotto**; RC1/RC2/RC3 e il package `antcam` legacy
@@ -215,7 +215,7 @@ se lo sviluppo resta su Linux — decisione D7); archiviare `.opencode/plans/fix
 - `docs/README.md`: indice con stato di ogni documento (attivo / completato / superato).
 - `docs/STATUS.md`: unica matrice di stato *modulo → maturità (prototipo/integrato/prodotto) → test →
   doc*. `CAM_VISION_REPORT.md` §11 diventa un link a STATUS (la visione non deve tracciare lo stato).
-- Header "Superato da …" su `PLAN_WEEK_3_HEIGHTFIELD.md` e `PRISM_MESH_PARETO.md` dopo l'ADR-002.
+- Header "Superato da …" su `PLAN_WEEK_3_HEIGHTFIELD.md` e `reports/simulation/PRISM_MESH_PARETO.md` dopo l'ADR-002.
 - Report e immagini di prototipo in `docs/reports/<area>/`; policy sui PNG (decisione D6).
 - README: aggiungere `toolpath/`, comandi bash + cmd allineati.
 
@@ -346,7 +346,7 @@ Test Python: 126 passati prima e dopo (124 + 2 del binding, prima raccolti da `b
 - Root: nuovo `README.md`, `CONTRIBUTING.md` per RC4, `opencode.json` con istruzioni RC4 e senza
   `shell: cmd.exe`, `AGENTS.md` aggiornato.
 - Documentazione: `docs/README.md` (indice), `docs/STATUS.md` (unica fonte di stato), §11 della visione
-  rimanda a STATUS, note di stato su `PLAN_WEEK_3_HEIGHTFIELD.md` e `PRISM_MESH_PARETO.md`.
+  rimanda a STATUS, note di stato su `PLAN_WEEK_3_HEIGHTFIELD.md` e `reports/simulation/PRISM_MESH_PARETO.md`.
 - **Rimandato alla fase 4**: spostamento dei report di prototipo in `docs/reports/` (insieme ai moduli
   prototipo di `simulation/`, per non rompere due volte link e percorsi di output degli script).
 
@@ -366,7 +366,23 @@ Test Python: 126 passati prima e dopo (124 + 2 del binding, prima raccolti da `b
   follow-up sulla densità della mesh del kernel su cilindri e piani.
 - Uscita: 136 test, ruff/ty verdi, venv da ~2,0 a ~0,9 GB.
 
+### Fase 4 — completata (2026-12-01)
+
+- 4.1 benchmark `tools/simulation_backend_bench.py` → `reports/simulation/BACKEND_BENCH.md`
+  (5 job, riferimento indipendente): heightfield accurato (≤1% a 0,10 mm) e 10–100× più veloce;
+  smooth_columns sbaglia le mosse 3D (rampa +55%); prism_mesh errato (−50%) e lentissimo.
+- 4.2 **ADR-002** (D4 decisa): heightfield = verifica e fonte di verità; smooth_columns = solo vista;
+  vista realistica e leggera derivata dalla verifica come obiettivo (ricerca).
+- 4.3 prototipi e `prism_mesh` in `simulation/experimental/` (registrazione solo su import); test in
+  `tests/experimental/` (marker); script in `tools/prototypes/`; report in `docs/reports/simulation/`.
+  API pubblica di `simulation` da ~75 a ~40 nomi.
+- 4.4 `tests/test_backend_contract.py` parametrico sui backend di produzione (+ xfail strict sul limite
+  noto di smooth_columns); `heightfield_to_mesh` (superficie chiusa, vettorizzata) e protocollo
+  `SelfRendering` per i snapshot sperimentali.
+- 4.5 `simulation/cli.py` senza Qt; viewer come entry point UI `antcam-sim-view`; guardie in
+  `tests/test_architecture.py` (core senza Qt, prodotto senza `experimental`).
+
 ### Decisioni ancora aperte
 
-D4 (backend simulazione, dopo il benchmark della fase 4), D5 (post di default), D6 (PNG in git),
+D5 (post di default), D6 (PNG in git),
 D7 (Windows in CI).

@@ -16,7 +16,8 @@ Questo file è caricato automaticamente dall'agente (opencode / pi).
     - `part.py` — servizio `analyze_part`: import + feature recognition per body
     - `features/` — feature recognition deterministica da topologia B-rep
     - `toolpath/` — capability utensile, clearing, ordering, trocoidale, rest, finishing, engagement
-    - `simulation/` — simulazione materiale con backend pluggable (`contracts.py`, `registry.py`)
+    - `simulation/` — simulazione materiale (ADR-002): `heightfield` = verifica, `smooth_columns` = solo vista;
+      `simulation/experimental/` = prototipi, vietato importarli dal codice di prodotto
     - `calculators/`, `tooling/`, `knowledge/` — feed/speed, registro utensili/usura, knowledge base
     - `ui/` — PySide6 + OpenGL (unico package autorizzato a importare Qt)
   - kernel geometrico Rust (workspace Cargo, codice AntCAM derivato da SolidCraft): `src/antcam_rc4/kernel/`
@@ -25,7 +26,7 @@ Questo file è caricato automaticamente dall'agente (opencode / pi).
     - `vendor/` — crate truck con fix locali
     - `PROVENANCE.md` — origine, licenze, registro delle modifiche AntCAM
   - test: `src/antcam_rc4/tests/` (file STEP di test in `tests/data/step/`)
-  - script/prototipi: `src/antcam_rc4/tools/`
+  - script: `src/antcam_rc4/tools/` (prototipi di simulazione in `tools/prototypes/`)
   - documentazione: `src/antcam_rc4/docs/`, `src/antcam_rc4/README.md`, README dei singoli package
   - config: `src/antcam_rc4/pyproject.toml`, `src/antcam_rc4/kernel/Cargo.toml`
 
@@ -36,6 +37,8 @@ direttive, contratti e criteri di uscita:
 
 - `src/antcam_rc4/docs/CAM_VISION_REPORT.md` — visione, direttive D1–D10, architettura target, roadmap A–G
 - `src/antcam_rc4/docs/ADR-001-solidcraft-kernel.md` — kernel geometrico unico, OCP rimosso
+- `src/antcam_rc4/docs/ADR-002-simulation-backends.md` — backend di simulazione (verifica vs vista)
+- `src/antcam_rc4/docs/STATUS.md` — stato dei moduli (aggiornalo quando cambi lo stato di un modulo)
 - `src/antcam_rc4/docs/TOOLPATH_ENGINE_PRINCIPLES.md` — motore toolpath clean-room
 - `src/antcam_rc4/docs/PLAN_RC4_STABILIZATION.md` — piano di consolidamento corrente (priorità attuale)
 - `src/antcam_rc4/docs/PLAN_FASE_3_TOOLPATH.md`, `PLAN_FASE_4_FEATURE_SIM_ADAPTIVE.md`,
@@ -88,7 +91,10 @@ Se un documento è in contraddizione con il codice, segnalalo all'utente invece 
 - Stesso principio per `ruff check`, `ruff format`, `ty check`: mirati ai file toccati.
 - La CI (`.github/workflows/ci.yml`) esegue ruff, ty e pytest su tutto RC4; `kernel.yml` i test Rust
   quando cambia `kernel/`. Il codice deve restare verde su entrambe.
-- I prototipi in `tools/` producono PNG/JSON in `docs/`: non rigenerarli se non richiesto.
+- I prototipi in `tools/prototypes/` producono PNG/JSON in `docs/reports/simulation/`: non rigenerarli se non richiesto.
+- Le metriche di simulazione usate per decisioni o warning devono venire dal backend `heightfield` (ADR-002).
+- Nuovi backend di produzione devono passare `tests/test_backend_contract.py`; le guardie architetturali
+  sono in `tests/test_architecture.py` e `tests/test_no_opencascade.py`.
 
 ## 6. Git — divieto di commit/push/branch automatici
 
