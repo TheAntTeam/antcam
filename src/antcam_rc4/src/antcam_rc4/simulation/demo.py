@@ -13,6 +13,7 @@ from antcam_rc4.features.models import (
     FeatureKind,
     MachiningFeature,
 )
+from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend, HeightfieldSettings
 from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
 from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
@@ -210,14 +211,10 @@ def demo_session(
     layer_height_mm: float = 0.5,
     stepover_mm: float = 2.0,
     floor_z: float = 6.0,
+    backend_name: str = "smooth_columns",
 ):
     job = demo_job(demo_key)
     stock = StockBounds(0.0, 0.0, 60.0, 40.0, 10.0, 0.0)
-    settings = SmoothColumnsSettings(
-        base_cell_mm=base_cell_mm,
-        fine_cell_mm=min_cell_mm,
-        fine_margin_mm=0.5,
-    )
     if tool_diameter_mm is not None:
         tool = RevolvedToolProfile("flat", tool_diameter_mm)
     else:
@@ -230,7 +227,16 @@ def demo_session(
         else:
             raise ValueError(f"unknown demo tool: {key}")
     moves = demo_moves(demo_key, stepover_mm=stepover_mm, floor_z=floor_z)
-    backend = SmoothColumnsBackend.from_moves(stock, moves, tool, settings)
+    if backend_name == "heightfield":
+        settings = HeightfieldSettings(resolution_mm=min_cell_mm)
+        backend = HeightfieldBackend(stock, settings)
+    else:
+        settings = SmoothColumnsSettings(
+            base_cell_mm=base_cell_mm,
+            fine_cell_mm=min_cell_mm,
+            fine_margin_mm=0.5,
+        )
+        backend = SmoothColumnsBackend.from_moves(stock, moves, tool, settings)
     return stock, settings, backend, tool, moves
 
 
@@ -245,6 +251,7 @@ def build_demo_timeline(
     layer_height_mm: float = 0.5,
     stepover_mm: float = 2.0,
     floor_z: float = 6.0,
+    backend_name: str = "smooth_columns",
 ) -> tuple[SimulationTimeline, RevolvedToolProfile]:
     stock, settings, backend, tool, moves = demo_session(
         demo_key=demo_key,
@@ -255,6 +262,7 @@ def build_demo_timeline(
         layer_height_mm=layer_height_mm,
         stepover_mm=stepover_mm,
         floor_z=floor_z,
+        backend_name=backend_name,
     )
     return (
         SimulationTimeline.build(backend, moves, tool, step_mm=step_mm),

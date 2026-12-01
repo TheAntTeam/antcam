@@ -76,6 +76,18 @@ def test_all_demo_jobs_build() -> None:
         assert profile.kind in {"flat", "vbit", "ball", "bull", "drill"}
 
 
+def test_demo_timeline_with_heightfield_backend() -> None:
+    from antcam_rc4.simulation.backends.heightfield import HeightfieldSnapshot
+
+    timeline, profile = build_demo_timeline(demo_key="pocket", backend_name="heightfield", step_mm=5.0)
+    assert timeline.frames
+    assert isinstance(timeline.frames[0].snapshot, HeightfieldSnapshot)
+    # The cut removes material: volume decreases from the first to the last frame.
+    assert timeline.frames[0].volume_mm3 > timeline.frames[-1].volume_mm3
+    scene = make_scene(timeline.frames[-1].snapshot, profile, timeline.frames[-1].tip)
+    assert any(mesh.normals is not None for mesh in scene.meshes)
+
+
 def test_cli_demo_report_contract() -> None:
     report, result = run_demo(base_cell_mm=10.0, min_cell_mm=2.5, layer_height_mm=2.0)
     assert report["backend"] == "smooth_columns"
@@ -94,8 +106,33 @@ def test_heightfield_render_mesh_is_closed_and_follows_the_cut() -> None:
     assert vertices[:, 2].min() == np.float32(0.0)  # skirt and bottom reach the stock bottom
     assert np.isclose(vertices[:, 2], 6.0).any()  # cut floor
     assert np.isclose(vertices[:, 2], 10.0).any()  # untouched top
-    # Every edge of a closed surface is shared by exactly two triangles.
+    assert mesh.normals is not None and mesh.normals.shape == vertices.shape
+    assert np.allclose(np.linalg.norm(mesh.normals, axis=1), 1.0, atol=1e-5)
+    # Watertightness by position: every triangle edge has a reversed counterpart. Ring vertices
+    # are duplicated at creases, so indices differ but positions coincide (compare rounded).
     tri = mesh.triangles
-    edges = np.sort(np.concatenate((tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]])), axis=1)
-    _, counts = np.unique(edges, axis=0, return_counts=True)
+    a, b, c = vertices[tri[:, 0]], vertices[tri[:, 1]], vertices[tri[:, 2]]
+    edges = np.concatenate((np.stack((a, b), axis=1), np.stack((b, c), axis=1), np.stack((c, a), axis=1)))
+    keys = np.round(edges, 6).reshape(-1, 6)
+    forward = np.sort(keys.reshape(-1, 2, 3), axis=1).reshape(-1, 6)
+    _, counts = np.unique(forward, axis=0, return_counts=True)
     assert (counts == 2).all()
+
+
+def test_heightfield_render_normals_are_smooth_on_top_and_flat_on_walls() -> None:
+    backend = _backend()
+    snapshot = backend.snapshot()
+    mesh = snapshot_to_mesh(snapshot)
+    normals = mesh.normals
+    assert normals is not None
+    inside = snapshot.inside
+    # On the untouched flat top the gradient normal points straight up.
+    top_indices = np.arange(inside.size)[inside.ravel()]
+    top_normals = normals[top_indices]
+    assert np.allclose(top_normals[:, 2], 1.0, atol=1e-3)
+    # Wall vertices (the duplicated ring) carry a horizontal normal.
+    wall_mask = np.abs(normals[:, 2]) < 1e-3
+    assert wall_mask.any()
+    assert np.all(np.abs(normals[wall_mask, 2]) < 1e-3)
+    # Bottom vertices point straight down.
+    assert (normals[:, 2] == -1.0).any()

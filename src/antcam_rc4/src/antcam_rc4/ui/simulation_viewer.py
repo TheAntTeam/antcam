@@ -123,6 +123,16 @@ def _flat_vertices(mesh: RenderMesh) -> np.ndarray:
     return np.concatenate((positions, normal_rows, colors), axis=1).astype(np.float32)
 
 
+def _mesh_vertices(mesh: RenderMesh) -> np.ndarray:
+    """Interleave positions/normals/colors for the shader, keeping provided vertex normals."""
+    if mesh.normals is None or len(mesh.normals) != len(mesh.vertices):
+        return _flat_vertices(mesh)
+    positions = mesh.vertices.astype(np.float32, copy=False)
+    normals = mesh.normals.astype(np.float32, copy=False)
+    colors = np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (len(positions), 1))
+    return np.concatenate((positions, normals, colors), axis=1).astype(np.float32)
+
+
 class _SceneCache:
     """Small LRU cache for precomputed render scenes.
 
@@ -259,7 +269,7 @@ class SimulationViewer(QOpenGLWidget):
     def _upload_scene(self) -> None:
         if not self._ready or self._scene is None:
             return
-        blocks = [_flat_vertices(mesh) for mesh in self._scene.meshes]
+        blocks = [_mesh_vertices(mesh) for mesh in self._scene.meshes]
         mesh_data = np.concatenate(blocks, axis=0) if blocks else np.empty((0, 9), dtype=np.float32)
         self._mesh_vertex_count = len(mesh_data)
         self._upload(self._mesh_vao, self._mesh_vbo, self._mesh_program, mesh_data, stride=9, solid=True)
@@ -412,6 +422,10 @@ class SimulationPanel(QWidget):
         for job in demo_jobs():
             self._demo_combo.addItem(job.name, job.key)
         self._demo_combo.currentIndexChanged.connect(self._on_demo_changed)
+        self._backend_combo = QComboBox(self)
+        self._backend_combo.addItem("Smooth columns (view)", "smooth_columns")
+        self._backend_combo.addItem("Heightfield (verify)", "heightfield")
+        self._backend_combo.currentIndexChanged.connect(self._on_backend_changed)
         self._tool_combo = QComboBox(self)
         for tool in demo_tools():
             self._tool_combo.addItem(
@@ -440,6 +454,8 @@ class SimulationPanel(QWidget):
         demo_row.addWidget(self._demo_combo, 3)
         demo_row.addWidget(QLabel("Tool", self))
         demo_row.addWidget(self._tool_combo, 3)
+        demo_row.addWidget(QLabel("Backend", self))
+        demo_row.addWidget(self._backend_combo, 3)
         controls = QHBoxLayout()
         controls.addWidget(self._play_button)
         controls.addWidget(self._reset_button)
@@ -470,13 +486,14 @@ class SimulationPanel(QWidget):
         if not key:
             return
         demo_key = self._demo_combo.currentData() or "pocket"
+        backend_name = self._backend_combo.currentData() or "smooth_columns"
         self._timer.stop()
         self._playing = False
         self._play_button.setText("Play")
         self._status.setText(f"Building timeline for {key}…")
         QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
         try:
-            timeline, tool = build_demo_timeline(demo_key=demo_key, tool_key=key)
+            timeline, tool = build_demo_timeline(demo_key=demo_key, tool_key=key, backend_name=backend_name)
         finally:
             QApplication.restoreOverrideCursor()
         self._timeline = timeline
@@ -529,6 +546,9 @@ class SimulationPanel(QWidget):
             blocked = self._tool_combo.blockSignals(True)
             self._tool_combo.setCurrentIndex(index)
             self._tool_combo.blockSignals(blocked)
+        self._load_tool(self._tool_combo.currentData())
+
+    def _on_backend_changed(self, _index: int) -> None:
         self._load_tool(self._tool_combo.currentData())
 
     def _on_tool_changed(self, _index: int) -> None:
@@ -584,7 +604,7 @@ class SimulationWindow(QMainWindow):
         self._tool = tool
         self._index = 0
         self._scene_cache = _SceneCache()
-        self.setWindowTitle("AntCAM RC4 — smooth columns simulation")
+        self.setWindowTitle("AntCAM RC4 — simulation")
         self.resize(1180, 760)
         self._viewer = SimulationViewer(self)
         self.setCentralWidget(self._viewer)
@@ -688,6 +708,12 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--stepover", type=float, default=2.0)
     parser.add_argument("--floor", type=float, default=6.0)
     parser.add_argument("--wireframe", action="store_true", help="show the simulation mesh wireframe")
+    parser.add_argument(
+        "--backend",
+        choices=["smooth_columns", "heightfield"],
+        default="smooth_columns",
+        help="material representation: smooth_columns (view) or heightfield (verification)",
+    )
     args = parser.parse_args(argv)
     timeline, tool = build_demo_timeline(
         demo_key=args.demo,
@@ -696,6 +722,7 @@ def main(argv: list[str] | None = None) -> int:
         min_cell_mm=args.min_cell,
         stepover_mm=args.stepover,
         floor_z=args.floor,
+        backend_name=args.backend,
     )
     return run_viewer(timeline, tool, wireframe=args.wireframe)
 

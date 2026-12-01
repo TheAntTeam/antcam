@@ -54,9 +54,9 @@
 - **Densità mesh** del mesher kernel su cilindri e piani (es. cilindro 48k triangoli contro 1,4k di OCP):
   parametri adattivi o intervento sul mesher (`reports/kernel/STEP_IMPORT_BENCH.md`).
 - **Picking** di facce dal viewport (click → face id via `tri_face`): roadmap B.
-- **Vista della simulazione** derivata dallo stato di verifica: `docs/RESEARCH_SIMULATION.md` raccoglie
-  letteratura e codice (dexel/tri-dexel, grid gerarchici, rendering heightfield LOD+AO); prossimo passo
-  è la normal map + SSAO e le pareti "fittizie" sull'heightfield (Fase A del documento).
+- **Vista della simulazione** derivata dallo stato di verifica — Fase A in corso: normali lisce dal gradiente,
+  pareti piatte, mesh chiusa, backend selezionabile (`HEIGHTFIELD_VIEW.md`). Restano: pareti "fittizie",
+  colore stock/cut, SSAO/normal map (`RESEARCH_SIMULATION.md` Fase A).
 - Rinomina modulo `antcam_solidcraft` → `antcam_kernel` (opzionale, piano §1.2 punto 4).
 
 ## Piano di stabilizzazione

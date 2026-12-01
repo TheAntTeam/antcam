@@ -40,6 +40,8 @@ class RenderMesh:
     triangles: np.ndarray
     color: Color
     face_count: int = 0
+    normals: np.ndarray | None = None
+    """Per-vertex normals (N, 3); when set they override flat face normals in the viewers."""
 
     @property
     def triangle_count(self) -> int:
@@ -183,10 +185,11 @@ def heightfield_to_mesh(
     name: str = "stock",
     color: Color = (0.52, 0.67, 0.82, 1.0),
 ) -> RenderMesh:
-    """Top surface through the cell centres plus side walls and bottom of the stock.
+    """Closed material mesh with smooth top normals and flat walls/bottom.
 
-    Vectorized: two triangles per 2×2 block of inside cells. Vertical walls between cells
-    appear as one-cell-wide slopes; that is the visual limit of a Z-map.
+    The top surface passes through the cell centres. Its vertices carry normals from the
+    heightfield gradient (so curved cuts shade smoothly), while wall and bottom vertices are
+    duplicated at the crease so they keep their own flat normals (sharp pocket edges).
     """
     z = snapshot.z.astype(np.float32, copy=False)
     inside = snapshot.inside
@@ -202,6 +205,16 @@ def heightfield_to_mesh(
     triangles = [np.stack((a, b, c), axis=1), np.stack((a, c, d), axis=1)]
     vertices = [top]
 
+    # Top normals from the heightfield gradient (up is +Z).
+    res = snapshot.resolution_mm
+    zp = np.pad(z, 1, mode="edge")
+    dzdx = (zp[1:-1, 2:] - zp[1:-1, :-2]) / (2.0 * res)
+    dzdy = (zp[2:, 1:-1] - zp[:-2, 1:-1]) / (2.0 * res)
+    top_normals = np.stack((-dzdx, -dzdy, np.ones_like(z)), axis=-1).reshape(-1, 3).astype(np.float32)
+    lengths = np.linalg.norm(top_normals, axis=1, keepdims=True)
+    top_normals = top_normals / np.maximum(lengths, 1e-9)
+    normals = [top_normals]
+
     bottom_z = np.float32(snapshot.bounds.bottom_z)
     rows, cols = np.nonzero(inside)
     if rows.size and rows.min() < rows.max() and cols.min() < cols.max():
@@ -215,17 +228,48 @@ def heightfield_to_mesh(
                 index[r1:r0:-1, c0],
             )
         ).astype(np.int32)
+        loop_count = len(loop)
+
+        # Wall: duplicated top/bottom ring vertices with flat horizontal outward normals.
+        wall_top = top[loop].copy()
+        wall_bottom = wall_top.copy()
+        wall_bottom[:, 2] = bottom_z
+        wall_xy = wall_top[:, :2]
+        center = np.array(
+            (
+                (snapshot.bounds.min_x + snapshot.bounds.max_x) * 0.5,
+                (snapshot.bounds.min_y + snapshot.bounds.max_y) * 0.5,
+            ),
+            dtype=np.float32,
+        )
+        edges = np.roll(wall_xy, -1, axis=0) - wall_xy
+        side = np.stack((edges[:, 1], -edges[:, 0]), axis=1)
+        mid = (wall_xy + np.roll(wall_xy, -1, axis=0)) * 0.5
+        sign = np.where(np.sum((mid - center) * side, axis=1) >= 0.0, 1.0, -1.0)
+        outward = side * sign[:, None]
+        segment = np.concatenate((outward, np.zeros((loop_count, 1), dtype=np.float32)), axis=1)
+        lengths = np.linalg.norm(segment, axis=1, keepdims=True)
+        segment = segment / np.maximum(lengths, 1e-9)
+        wall_normal = (segment + np.roll(segment, 1, axis=0)) * 0.5
+        wall_normal = wall_normal / np.maximum(np.linalg.norm(wall_normal, axis=1, keepdims=True), 1e-9)
+
         offset = len(top)
-        lower_points = top[loop].copy()
-        lower_points[:, 2] = bottom_z
-        vertices.append(lower_points)
-        lower = np.arange(offset, offset + len(loop), dtype=np.int32)
-        upper_next = np.roll(loop, -1)
-        lower_next = np.roll(lower, -1)
-        triangles.append(np.stack((loop, lower, lower_next), axis=1))
-        triangles.append(np.stack((loop, lower_next, upper_next), axis=1))
-        # Bottom: fan over the (convex, rectangular) lower loop, facing -Z.
-        triangles.append(np.stack((np.full(len(lower) - 2, lower[0]), lower[2:], lower[1:-1]), axis=1))
+        vertices.extend((wall_top, wall_bottom))
+        normals.extend((wall_normal.astype(np.float32), wall_normal.astype(np.float32)))
+        lower = np.arange(offset, offset + loop_count, dtype=np.int32)
+        lower_bottom = np.arange(offset + loop_count, offset + 2 * loop_count, dtype=np.int32)
+        upper_next = np.roll(lower, -1)
+        lower_next = np.roll(lower_bottom, -1)
+        triangles.append(np.stack((lower, lower_bottom, lower_next), axis=1))
+        triangles.append(np.stack((lower, lower_next, upper_next), axis=1))
+
+        # Bottom: separate fan ring with -Z normals, so the crease stays sharp.
+        bottom = wall_bottom.copy()
+        bottom_offset = top.shape[0] + 2 * loop_count
+        vertices.append(bottom)
+        normals.append(np.full_like(bottom, (0.0, 0.0, -1.0), dtype=np.float32))
+        fan = np.arange(bottom_offset, bottom_offset + loop_count, dtype=np.int32)
+        triangles.append(np.stack((np.full(loop_count - 2, fan[0]), fan[2:], fan[1:-1]), axis=1))
     all_triangles = np.concatenate(triangles, axis=0) if triangles else np.empty((0, 3), dtype=np.int32)
     return RenderMesh(
         name=name,
@@ -233,6 +277,7 @@ def heightfield_to_mesh(
         triangles=all_triangles.astype(np.int32, copy=False),
         color=color,
         face_count=int(quad.sum()),
+        normals=np.concatenate(normals, axis=0).astype(np.float32, copy=False),
     )
 
 

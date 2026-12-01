@@ -44,6 +44,7 @@ al `.md`.
 **Simulazione** — base di ADR-002:
 
 - [BACKEND_BENCH](reports/simulation/BACKEND_BENCH.md): confronto dei backend su 5 job;
+- vista heightfield (Fase A): [HEIGHTFIELD_VIEW](reports/simulation/HEIGHTFIELD_VIEW.md);
 - demo dei backend di produzione: [SIMULATION_DEMO](reports/simulation/SIMULATION_DEMO.md),
   [SIMULATION_SMOOTH_DEMO](reports/simulation/SIMULATION_SMOOTH_DEMO.md),
   [SIMULATION_3D_VIEWER](reports/simulation/SIMULATION_3D_VIEWER.md),
