@@ -1,14 +1,17 @@
-"""Pluggable 2.5D/3D material simulation.
+"""Pluggable material simulation (see ADR-002).
 
-The public contracts are backend-independent. ``heightfield`` is the first
-backend, not the only possible one.
+The public contracts are backend-independent. Production backends:
+
+- ``heightfield`` — verification backend: removed volume, rest map, engagement, collisions;
+- ``smooth_columns`` — display backend for UI playback (constant-Z moves only).
+
+Prototypes live in :mod:`antcam_rc4.simulation.experimental` and are not exported here.
 """
 
 from antcam_rc4.simulation.backends import (
     HeightfieldBackend,
     HeightfieldSettings,
     HeightfieldSnapshot,
-    PrismMeshBackend,
     SmoothColumnsBackend,
     SmoothColumnsSettings,
 )
@@ -28,45 +31,20 @@ from antcam_rc4.simulation.contracts import (
     StockBounds,
     ToolProfile,
 )
-from antcam_rc4.simulation.feature_mesh import FeatureMeshBuild, FeatureMeshSettings, build_feature_mesh
-from antcam_rc4.simulation.layered import LayeredRemoval, LayerRemoval, build_layered_removal
-from antcam_rc4.simulation.local_smooth import (
-    SmoothColumn,
-    SmoothColumnsResult,
-    SmoothMeshSnapshot,
-    build_smooth_columns,
-    stock_columns_from_mesh,
-)
-from antcam_rc4.simulation.mesh import Prism, PrismKind, PrismLayer, PrismMeshSnapshot
-from antcam_rc4.simulation.planar import (
-    PlanarCell,
-    PlanarMesh,
-    PlanarMeshSettings,
-    PlanarPiece,
-    PlanarRemovalResult,
-    ToolTouchResult,
-    build_planar_mesh,
-    remove_tool_sweep,
-    tool_touched_cells,
-)
+from antcam_rc4.simulation.local_smooth import SmoothColumn, SmoothMeshSnapshot
 from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
 from antcam_rc4.simulation.registry import available_backends, create_backend, register_backend
 from antcam_rc4.simulation.render import (
     LineSegment,
     RenderMesh,
     RenderScene,
+    SelfRendering,
+    heightfield_to_mesh,
     make_scene,
     snapshot_to_mesh,
     tool_to_mesh,
 )
 from antcam_rc4.simulation.runner import SimulationRunner, simulate
-from antcam_rc4.simulation.swept_tube import (
-    CrossSectionCell,
-    SweptTubeResult,
-    SweptTubeSettings,
-    TubePrism,
-    build_swept_tube,
-)
 from antcam_rc4.simulation.timeline import SimulationTimeline, TimelineFrame
 
 __all__ = [
@@ -75,80 +53,37 @@ __all__ = [
     "CollisionKind",
     "EngagementReport",
     "EngagementSample",
-    "FeatureMeshBuild",
-    "FeatureMeshSettings",
     "HeightfieldBackend",
     "HeightfieldSettings",
     "HeightfieldSnapshot",
-    "LayerRemoval",
-    "LayeredRemoval",
-    "ColumnPiece",
-    "ColumnSelection",
-    "LocalCell",
-    "LocalColumnsResult",
-    "LocalCorridorMesh",
-    "LocalShellResult",
-    "LocalCorridorSettings",
-    "LocalRemainingPiece",
-    "LocalRemovalResult",
     "LineSegment",
     "MotionKind",
     "Move",
-    "PlanarCell",
-    "PlanarMesh",
-    "PlanarMeshSettings",
-    "PlanarPiece",
-    "PlanarRemovalResult",
-    "Prism",
-    "PrismKind",
-    "PrismLayer",
-    "PrismMeshBackend",
-    "PrismMeshSnapshot",
-    "SmoothColumn",
-    "SmoothColumnsBackend",
-    "SmoothColumnsResult",
-    "SmoothColumnsSettings",
-    "SmoothMeshSnapshot",
     "RemovalDelta",
     "RenderMesh",
     "RenderScene",
     "RestRegion",
     "RestState",
     "RevolvedToolProfile",
+    "SelfRendering",
     "SimulationBackend",
     "SimulationResult",
     "SimulationRunner",
     "SimulationTimeline",
-    "ShellFace",
-    "SweptTubeResult",
-    "SweptTubeSettings",
-    "CrossSectionCell",
-    "TubePrism",
-    "TimelineFrame",
-    "ToolTouchResult",
-    "ZRefinedResult",
+    "SmoothColumn",
+    "SmoothColumnsBackend",
+    "SmoothColumnsSettings",
+    "SmoothMeshSnapshot",
     "StockBounds",
+    "TimelineFrame",
     "ToolProfile",
     "available_backends",
-    "build_feature_mesh",
-    "build_smooth_columns",
-    "stock_columns_from_mesh",
-    "build_layered_removal",
-    "build_initial_columns",
-    "build_local_columns",
-    "build_local_corridor",
-    "build_local_shell",
-    "build_planar_mesh",
-    "build_z_refined_columns",
-    "build_swept_tube",
-    "classify_columns_for_tool",
     "create_backend",
+    "heightfield_to_mesh",
     "make_scene",
     "profile_from_tool",
     "register_backend",
-    "remove_tool_sweep",
     "simulate",
     "snapshot_to_mesh",
     "tool_to_mesh",
-    "tool_touched_cells",
 ]

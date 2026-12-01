@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from antcam_rc4.features.models import FeatureGraph
+import numpy as np
+
 from antcam_rc4.simulation import (
-    FeatureMeshSettings,
+    HeightfieldBackend,
+    HeightfieldSettings,
     MotionKind,
     Move,
-    PrismMeshBackend,
     RevolvedToolProfile,
     SimulationTimeline,
     StockBounds,
@@ -20,13 +21,9 @@ from antcam_rc4.simulation.demo import build_demo_timeline, demo_jobs, demo_tool
 from antcam_rc4.ui.simulation_viewer import _flat_vertices
 
 
-def _backend() -> PrismMeshBackend:
+def _backend() -> HeightfieldBackend:
     stock = StockBounds(0.0, 0.0, 20.0, 20.0, 10.0, 0.0)
-    return PrismMeshBackend.from_feature_graph(
-        FeatureGraph(body_id="body", features=()),
-        stock,
-        FeatureMeshSettings(base_cell_mm=10.0, min_cell_mm=5.0, layer_height_mm=2.0),
-    )
+    return HeightfieldBackend(stock, HeightfieldSettings(resolution_mm=0.5))
 
 
 def test_render_mesh_and_tool_mesh_have_triangles() -> None:
@@ -86,3 +83,19 @@ def test_cli_demo_report_contract() -> None:
     assert report["removed_volume_mm3"] > 0.0
     assert report["columns"] > 0
     assert result.snapshot is not None
+
+
+def test_heightfield_render_mesh_is_closed_and_follows_the_cut() -> None:
+    backend = _backend()
+    backend.apply_move(Move(MotionKind.CUT, (5.0, 10.0, 6.0), (15.0, 10.0, 6.0)), RevolvedToolProfile("flat", 4.0))
+    mesh = snapshot_to_mesh(backend.snapshot())
+    vertices = mesh.vertices
+    assert mesh.triangles.max() < len(vertices)
+    assert vertices[:, 2].min() == np.float32(0.0)  # skirt and bottom reach the stock bottom
+    assert np.isclose(vertices[:, 2], 6.0).any()  # cut floor
+    assert np.isclose(vertices[:, 2], 10.0).any()  # untouched top
+    # Every edge of a closed surface is shared by exactly two triangles.
+    tri = mesh.triangles
+    edges = np.sort(np.concatenate((tri[:, [0, 1]], tri[:, [1, 2]], tri[:, [2, 0]])), axis=1)
+    _, counts = np.unique(edges, axis=0, return_counts=True)
+    assert (counts == 2).all()

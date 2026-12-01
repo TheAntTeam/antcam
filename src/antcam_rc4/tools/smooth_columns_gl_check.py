@@ -23,7 +23,7 @@ from antcam_rc4.simulation.render import LineSegment, RenderMesh, RenderScene
 from antcam_rc4.ui.simulation_viewer import SimulationViewer
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs"
+OUT = ROOT / "docs" / "reports" / "simulation"
 
 
 def _star() -> LineString:

@@ -13,7 +13,7 @@ Run from ``src/antcam_rc4``:
 
     ../.venv/bin/python tools/heightfield_preview.py
 
-Output: ``docs/HEIGHTFIELD_PREVIEW.png``.
+Output: ``docs/reports/simulation/HEIGHTFIELD_PREVIEW.png``.
 """
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ import numpy as np
 from matplotlib.patches import Rectangle
 
 ROOT = Path(__file__).resolve().parents[1]
-OUT = ROOT / "docs" / "HEIGHTFIELD_PREVIEW.png"
+OUT = ROOT / "docs" / "reports" / "simulation" / "HEIGHTFIELD_PREVIEW.png"
 
 STOCK = (0.0, 0.0, 100.0, 70.0)
 TOP_Z = 14.0

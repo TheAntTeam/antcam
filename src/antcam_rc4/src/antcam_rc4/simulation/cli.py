@@ -4,6 +4,8 @@ Run from the project environment:
 
     antcam-sim demo --out simulation_demo.json
 
+The 3D playback window is a UI entry point (``antcam-sim-view``): the core never imports Qt.
+
 or:
 
     python -m antcam_rc4.simulation.cli demo
@@ -16,7 +18,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from antcam_rc4.simulation.demo import build_demo_timeline, demo_jobs, demo_session
+from antcam_rc4.simulation.demo import demo_jobs, demo_session
 from antcam_rc4.simulation.local_smooth import SmoothMeshSnapshot
 from antcam_rc4.simulation.runner import simulate
 
@@ -159,8 +161,6 @@ def main(argv: list[str] | None = None) -> int:
         default="pocket",
         help="simulation demo job",
     )
-    demo.add_argument("--viewer", action="store_true", help="open the 3D playback window")
-    demo.add_argument("--wireframe", action="store_true", help="show prism wireframe in the viewer")
     args = parser.parse_args(argv)
     if args.command != "demo":
         parser.error("unsupported command")
@@ -180,19 +180,7 @@ def main(argv: list[str] | None = None) -> int:
     if not args.no_png:
         if _render(result, args.png):
             print(f"preview: {args.png}")
-    if args.viewer:
-        from antcam_rc4.ui.simulation_viewer import run_viewer
-
-        timeline, viewer_tool = build_demo_timeline(
-            demo_key=args.demo,
-            tool_diameter_mm=args.tool_diameter if args.demo == "pocket" else None,
-            base_cell_mm=args.base_cell,
-            min_cell_mm=args.min_cell,
-            layer_height_mm=args.layer_height,
-            stepover_mm=args.stepover,
-            floor_z=args.floor,
-        )
-        return run_viewer(timeline, viewer_tool, wireframe=args.wireframe)
+    print("3D playback: antcam-sim-view --demo " + args.demo)
     return 0
 
 

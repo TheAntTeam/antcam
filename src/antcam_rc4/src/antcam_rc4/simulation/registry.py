@@ -39,22 +39,6 @@ def _heightfield_factory(bounds: StockBounds, config: Mapping[str, Any]) -> Simu
     return HeightfieldBackend.from_config(bounds, dict(config))
 
 
-def _prism_mesh_factory(bounds: StockBounds, config: Mapping[str, Any]) -> SimulationBackend:
-    from antcam_rc4.simulation.backends.prism_mesh import PrismMeshBackend
-    from antcam_rc4.simulation.feature_mesh import FeatureMeshSettings
-
-    graph = config.get("graph")
-    if graph is None:
-        raise ValueError("prism_mesh backend requires a FeatureGraph in config['graph']")
-    raw_settings = config.get("settings")
-    settings = raw_settings
-    if settings is None:
-        settings = FeatureMeshSettings()
-    elif isinstance(settings, Mapping):
-        settings = FeatureMeshSettings(**dict(settings))
-    return PrismMeshBackend.from_feature_graph(graph, bounds, settings)
-
-
 def _smooth_columns_factory(bounds: StockBounds, config: Mapping[str, Any]) -> SimulationBackend:
     from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 
@@ -72,7 +56,6 @@ def _smooth_columns_factory(bounds: StockBounds, config: Mapping[str, Any]) -> S
 
 
 register_backend("heightfield", _heightfield_factory)
-register_backend("prism_mesh", _prism_mesh_factory)
 register_backend("smooth_columns", _smooth_columns_factory)
 
 

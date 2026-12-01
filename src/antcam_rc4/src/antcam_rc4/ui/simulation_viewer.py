@@ -1,4 +1,4 @@
-"""Standalone OpenGL viewer for PrismMesh simulation playback.
+"""OpenGL viewer for simulation playback (timeline of material snapshots).
 
 No kernel and no STEP import: it consumes only ``RenderScene`` objects produced by
 ``antcam_rc4.simulation.render``.
@@ -676,4 +676,28 @@ def run_viewer(timeline: SimulationTimeline, tool, *, wireframe: bool = False) -
     return app.exec()
 
 
-__all__ = ["SimulationPanel", "SimulationViewer", "SimulationWindow", "run_viewer"]
+def main(argv: list[str] | None = None) -> int:
+    """``antcam-sim-view``: open the 3D playback of a demo job."""
+    import argparse
+
+    parser = argparse.ArgumentParser(description="AntCAM simulation playback (demo jobs)")
+    parser.add_argument("--demo", choices=[job.key for job in demo_jobs()], default="pocket")
+    parser.add_argument("--tool-diameter", type=float, default=None, help="flat tool diameter (pocket demo)")
+    parser.add_argument("--base-cell", type=float, default=10.0)
+    parser.add_argument("--min-cell", type=float, default=0.5)
+    parser.add_argument("--stepover", type=float, default=2.0)
+    parser.add_argument("--floor", type=float, default=6.0)
+    parser.add_argument("--wireframe", action="store_true", help="show the simulation mesh wireframe")
+    args = parser.parse_args(argv)
+    timeline, tool = build_demo_timeline(
+        demo_key=args.demo,
+        tool_diameter_mm=args.tool_diameter if args.demo == "pocket" else None,
+        base_cell_mm=args.base_cell,
+        min_cell_mm=args.min_cell,
+        stepover_mm=args.stepover,
+        floor_z=args.floor,
+    )
+    return run_viewer(timeline, tool, wireframe=args.wireframe)
+
+
+__all__ = ["SimulationPanel", "SimulationViewer", "SimulationWindow", "main", "run_viewer"]

@@ -1,8 +1,8 @@
 # Piano settimana 3 — Heightfield simulation 2.5D
 
 > **Stato:** implementato in parte. Il layout file proposto al §3 è superato (vedi
-> `simulation/README.md`); la scelta del backend è rivista in ADR-002 (fase 4 di
-> `PLAN_RC4_STABILIZATION.md`).
+> `simulation/README.md`); la scelta del backend è in [ADR-002](ADR-002-simulation-backends.md)
+> (heightfield = verifica).
 
 > Input: `FeatureGraph` della settimana 2 + `ToolAsset` della Fase 1/2.
 >
@@ -738,8 +738,8 @@ Benchmark da registrare:
 
 Prima dell’implementazione è disponibile un preview della resa Z-map:
 
-- [HEIGHTFIELD_PREVIEW.md](HEIGHTFIELD_PREVIEW.md)
-- [HEIGHTFIELD_PREVIEW.png](HEIGHTFIELD_PREVIEW.png)
+- [reports/simulation/HEIGHTFIELD_PREVIEW.md](reports/simulation/HEIGHTFIELD_PREVIEW.md)
+- [reports/simulation/HEIGHTFIELD_PREVIEW.png](reports/simulation/HEIGHTFIELD_PREVIEW.png)
 - script: `tools/heightfield_preview.py`
 
 Mostra tasca/slot flat, gola ball, incisione V-bit, alta/bassa risoluzione,
@@ -761,9 +761,9 @@ tet/hex.
 
 Riferimenti:
 
-- [PRISM_MESH_PREVIEW.md](PRISM_MESH_PREVIEW.md)
-- [PRISM_MESH_PARETO.md](PRISM_MESH_PARETO.md)
-- script: `tools/prism_mesh_preview.py`
+- [PRISM_MESH_PARETO.md](reports/simulation/PRISM_MESH_PARETO.md)
+- [reports/simulation/PRISM_MESH_PARETO.md](reports/simulation/PRISM_MESH_PARETO.md)
+- script: `tools/prototypes/prism_mesh_preview.py`
 
 Il prototipo mostra: 332 celle piene, 28 celle di bordo, 248 prismi triangolari,
 169 celle eliminate, contro 1.120 celle di una griglia uniforme 2.5 mm.
@@ -937,9 +937,9 @@ La demo:
 
 Riferimenti:
 
-- [SIMULATION_DEMO.md](SIMULATION_DEMO.md)
-- [SIMULATION_DEMO.png](SIMULATION_DEMO.png)
-- [SIMULATION_DEMO.json](SIMULATION_DEMO.json)
+- [reports/simulation/SIMULATION_DEMO.md](reports/simulation/SIMULATION_DEMO.md)
+- [reports/simulation/SIMULATION_DEMO.png](reports/simulation/SIMULATION_DEMO.png)
+- [reports/simulation/SIMULATION_DEMO.json](reports/simulation/SIMULATION_DEMO.json)
 
 Test totale: **92 passed**.
 
@@ -972,8 +972,8 @@ Mostra:
 - play/pause/reset;
 - volume residuo.
 
-Screenshot: [SIMULATION_VIEWER.png](SIMULATION_VIEWER.png)
-Dettaglio: [SIMULATION_3D_VIEWER.md](SIMULATION_3D_VIEWER.md)
+Screenshot: [reports/simulation/SIMULATION_VIEWER.png](reports/simulation/SIMULATION_VIEWER.png)
+Dettaglio: [reports/simulation/SIMULATION_3D_VIEWER.md](reports/simulation/SIMULATION_3D_VIEWER.md)
 
 Test totale: **95 passed**.
 
@@ -996,7 +996,7 @@ Controlli:
 - viewer OpenGL 3D;
 - volume/frame/tip correnti.
 
-Screenshot: [MAIN_WINDOW_SIMULATION.png](MAIN_WINDOW_SIMULATION.png)
+Screenshot: [reports/simulation/MAIN_WINDOW_SIMULATION.png](reports/simulation/MAIN_WINDOW_SIMULATION.png)
 
 La modalità live resta rinviata. Test totale: **96 passed**.
 
@@ -1014,8 +1014,8 @@ Aggiunti tre job demo selezionabili nella UI:
 
 Screenshot:
 
-- [SIMULATION_VBIT_DEMO.png](SIMULATION_VBIT_DEMO.png)
-- [SIMULATION_BALL_DEMO.png](SIMULATION_BALL_DEMO.png)
+- [reports/simulation/SIMULATION_VBIT_DEMO.png](reports/simulation/SIMULATION_VBIT_DEMO.png)
+- [reports/simulation/SIMULATION_BALL_DEMO.png](reports/simulation/SIMULATION_BALL_DEMO.png)
 
 Il tool mesh è generato dal profilo reale (`ToolProfile.bottom_z`), quindi
 mostra cono V-bit, semisfera ball, bull, drill, non solo un cilindro.
@@ -1047,8 +1047,8 @@ Aggiunto checkbox `Wireframe` nella tab Simulation:
 
 Screenshot debug:
 
-- [SIMULATION_VBIT_WIREFRAME.png](SIMULATION_VBIT_WIREFRAME.png)
-- [SIMULATION_BALL_WIREFRAME.png](SIMULATION_BALL_WIREFRAME.png)
+- [reports/simulation/SIMULATION_VBIT_WIREFRAME.png](reports/simulation/SIMULATION_VBIT_WIREFRAME.png)
+- [reports/simulation/SIMULATION_BALL_WIREFRAME.png](reports/simulation/SIMULATION_BALL_WIREFRAME.png)
 
 ---
 
@@ -1095,11 +1095,11 @@ Prima di continuare sul 3D è stato aggiunto un test 2D isolato:
 File:
 
 - `simulation/planar.py`
-- `tools/planar_tool_test.py`
+- `tools/prototypes/planar_tool_test.py`
 - `tests/test_planar_mesh.py`
-- `docs/PLANAR_TOOL_TEST.md`
-- `docs/PLANAR_TOOL_TEST.png`
-- `docs/PLANAR_TOOL_TEST.json`
+- `docs/reports/simulation/PLANAR_TOOL_TEST.md`
+- `docs/reports/simulation/PLANAR_TOOL_TEST.png`
+- `docs/reports/simulation/PLANAR_TOOL_TEST.json`
 
 Risultato:
 
@@ -1120,7 +1120,7 @@ elementi, poi modifica/rimozione.
 
 ## 27. Check visivo 2D della rimozione
 
-Aggiunto `tools/planar_removal_check.py`:
+Aggiunto `tools/prototypes/planar_removal_check.py`:
 
 - classificazione removed/partial/untouched;
 - zoom sul bordo del tool;
@@ -1129,8 +1129,8 @@ Aggiunto `tools/planar_removal_check.py`:
 
 Output:
 
-- [PLANAR_TOOL_CHECK.png](PLANAR_TOOL_CHECK.png)
-- [PLANAR_TOOL_CHECK.json](PLANAR_TOOL_CHECK.json)
+- [reports/simulation/PLANAR_TOOL_CHECK.png](reports/simulation/PLANAR_TOOL_CHECK.png)
+- [reports/simulation/PLANAR_TOOL_CHECK.json](reports/simulation/PLANAR_TOOL_CHECK.json)
 
 Tutti i check passano:
 area conservata, celle rimosse coperte, partial non coperte, residui fuori
@@ -1141,7 +1141,7 @@ dall’area spazzata, intatte disgiunte, classificazione completa.
 
 ## 28. Reference depth Z
 
-Aggiunto `simulation/layered.py` + `tools/layered_z_test.py`.
+Aggiunto `simulation/layered.py` + `tools/prototypes/layered_z_test.py`.
 
 Il test usa la stessa mesh XY non conforme per più layer Z. Per ogni layer:
 
@@ -1150,8 +1150,8 @@ Il test usa la stessa mesh XY non conforme per più layer Z. Per ogni layer:
 - elimina le celle completamente coperte;
 - clip/triangola le celle parziali.
 
-Check visuale: [PLANAR_ZLAYERS_TEST.png](PLANAR_ZLAYERS_TEST.png)
-Dettaglio: [PLANAR_ZLAYERS_TEST.md](PLANAR_ZLAYERS_TEST.md)
+Check visuale: [reports/simulation/PLANAR_ZLAYERS_TEST.png](reports/simulation/PLANAR_ZLAYERS_TEST.png)
+Dettaglio: [reports/simulation/PLANAR_ZLAYERS_TEST.md](reports/simulation/PLANAR_ZLAYERS_TEST.md)
 
 Check:
 
@@ -1176,8 +1176,8 @@ Implementato il modello A su 2D:
 - coarse nel corridoio esterno;
 - rimozione completa e clipping delle celle parziali.
 
-Check: [LOCAL_CORRIDOR_TEST.png](LOCAL_CORRIDOR_TEST.png)
-Dettaglio: [LOCAL_CORRIDOR_TEST.md](LOCAL_CORRIDOR_TEST.md)
+Check: [reports/simulation/LOCAL_CORRIDOR_TEST.png](reports/simulation/LOCAL_CORRIDOR_TEST.png)
+Dettaglio: [reports/simulation/LOCAL_CORRIDOR_TEST.md](reports/simulation/LOCAL_CORRIDOR_TEST.md)
 
 Tutti i check PASS, area conservata dentro il corridoio.
 
@@ -1221,8 +1221,8 @@ Implementato `simulation/swept_tube.py`:
 - clipping delle celle parziali;
 - estrusione in prismi triangolari.
 
-Check: [SWEPT_TUBE_3D_TEST.png](SWEPT_TUBE_3D_TEST.png)
-Dettaglio: [SWEPT_TUBE_3D_TEST.md](SWEPT_TUBE_3D_TEST.md)
+Check: [reports/simulation/SWEPT_TUBE_3D_TEST.png](reports/simulation/SWEPT_TUBE_3D_TEST.png)
+Dettaglio: [reports/simulation/SWEPT_TUBE_3D_TEST.md](reports/simulation/SWEPT_TUBE_3D_TEST.md)
 
 Check:
 
@@ -1254,8 +1254,8 @@ Implementato `simulation/local_columns.py`:
 - clipping XY delle celle parziali;
 - volume conservato.
 
-Check: [LOCAL_COLUMNS_3D_TEST.png](LOCAL_COLUMNS_3D_TEST.png)
-Dettaglio: [LOCAL_COLUMNS_3D_TEST.md](LOCAL_COLUMNS_3D_TEST.md)
+Check: [reports/simulation/LOCAL_COLUMNS_3D_TEST.png](reports/simulation/LOCAL_COLUMNS_3D_TEST.png)
+Dettaglio: [reports/simulation/LOCAL_COLUMNS_3D_TEST.md](reports/simulation/LOCAL_COLUMNS_3D_TEST.md)
 
 Risultato ball Ø6, tip Z8.5:
 
@@ -1283,8 +1283,8 @@ Implementato `simulation/local_shell.py`:
 - edge incidence;
 - check volume.
 
-Check: [LOCAL_SHELL_TEST.png](LOCAL_SHELL_TEST.png)
-Dettaglio: [LOCAL_SHELL_TEST.md](LOCAL_SHELL_TEST.md)
+Check: [reports/simulation/LOCAL_SHELL_TEST.png](reports/simulation/LOCAL_SHELL_TEST.png)
+Dettaglio: [reports/simulation/LOCAL_SHELL_TEST.md](reports/simulation/LOCAL_SHELL_TEST.md)
 
 ```text
 faces:        2792
@@ -1309,8 +1309,8 @@ Cambio di approccio: niente shell e niente clipping.
 - colonna solo lambita → mantenuta e colorata;
 - colonna non toccata → mantenuta.
 
-Check: [LOCAL_COLUMNS_REMOVE_TEST.png](LOCAL_COLUMNS_REMOVE_TEST.png)
-Dettaglio: [LOCAL_COLUMNS_REMOVE_TEST.md](LOCAL_COLUMNS_REMOVE_TEST.md)
+Check: [reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.png](reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.png)
+Dettaglio: [reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.md](reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.md)
 
 Risultato:
 
@@ -1337,8 +1337,8 @@ Aggiornato `classify_columns_for_tool`:
 - top/bottom/pareti delle parti residue restano;
 - rendering OpenGL, non più Matplotlib 3D.
 
-Check: [LOCAL_COLUMNS_GL_TEST.png](LOCAL_COLUMNS_GL_TEST.png)
-Dettaglio: [LOCAL_COLUMNS_REMOVE_TEST.md](LOCAL_COLUMNS_REMOVE_TEST.md)
+Check: [reports/simulation/LOCAL_COLUMNS_GL_TEST.png](reports/simulation/LOCAL_COLUMNS_GL_TEST.png)
+Dettaglio: [reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.md](reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.md)
 
 ```text
 removed columns:    316
@@ -1364,8 +1364,8 @@ Implementato `simulation/local_columns_z.py`:
 - rimozione/clipping per layer;
 - floor della cavità = top della base.
 
-Check: [LOCAL_COLUMNS_Z_TEST.png](LOCAL_COLUMNS_Z_TEST.png)
-Dettaglio: [LOCAL_COLUMNS_Z_TEST.md](LOCAL_COLUMNS_Z_TEST.md)
+Check: [reports/simulation/LOCAL_COLUMNS_Z_TEST.png](reports/simulation/LOCAL_COLUMNS_Z_TEST.png)
+Dettaglio: [reports/simulation/LOCAL_COLUMNS_Z_TEST.md](reports/simulation/LOCAL_COLUMNS_Z_TEST.md)
 
 ```text
 z levels: 6,7,8,9,10
@@ -1395,12 +1395,12 @@ Risultati:
 - V-bit: 1398 pezzi rimossi, 228 sorgenti lambite, 480.32 mm³ rimossi;
 - ball: 1104 pezzi rimossi, 468 sorgenti lambite, 643.01 mm³ rimossi.
 
-Check: [LOCAL_COLUMNS_PROFILES_Z_TEST.md](LOCAL_COLUMNS_PROFILES_Z_TEST.md)
+Check: [reports/simulation/LOCAL_COLUMNS_PROFILES_Z_TEST.md](reports/simulation/LOCAL_COLUMNS_PROFILES_Z_TEST.md)
 
 Immagini:
 
-- [LOCAL_COLUMNS_VBIT_Z_TEST.png](LOCAL_COLUMNS_VBIT_Z_TEST.png)
-- [LOCAL_COLUMNS_BALL_Z_TEST.png](LOCAL_COLUMNS_BALL_Z_TEST.png)
+- [reports/simulation/LOCAL_COLUMNS_VBIT_Z_TEST.png](reports/simulation/LOCAL_COLUMNS_VBIT_Z_TEST.png)
+- [reports/simulation/LOCAL_COLUMNS_BALL_Z_TEST.png](reports/simulation/LOCAL_COLUMNS_BALL_Z_TEST.png)
 
 
 ---
@@ -1417,9 +1417,9 @@ Implementato `simulation/local_smooth.py`:
 
 Test V-bit e ball con celle fine 0.15 mm e immagine 2200x1500 (MSAA 8x):
 
-- [LOCAL_SMOOTH_TEST.md](LOCAL_SMOOTH_TEST.md)
-- [LOCAL_SMOOTH_VBIT_TEST.png](LOCAL_SMOOTH_VBIT_TEST.png)
-- [LOCAL_SMOOTH_BALL_TEST.png](LOCAL_SMOOTH_BALL_TEST.png)
+- [reports/simulation/LOCAL_SMOOTH_TEST.md](reports/simulation/LOCAL_SMOOTH_TEST.md)
+- [reports/simulation/LOCAL_SMOOTH_VBIT_TEST.png](reports/simulation/LOCAL_SMOOTH_VBIT_TEST.png)
+- [reports/simulation/LOCAL_SMOOTH_BALL_TEST.png](reports/simulation/LOCAL_SMOOTH_BALL_TEST.png)
 
 Check PASS: volume, top continuo, top entro stock, nessun rimosso sotto il path.
 Test totali: **124 passed**.
@@ -1439,7 +1439,7 @@ Implementato `simulation/backends/smooth_columns.py` e collegato a:
 Parametri: stock completo, base cell 10 mm, fine 0.5 mm nell'envelope di
 taglio, nessun layer Z.
 
-Demo e comandi: [SIMULATION_SMOOTH_DEMO.md](SIMULATION_SMOOTH_DEMO.md).
+Demo e comandi: [reports/simulation/SIMULATION_SMOOTH_DEMO.md](reports/simulation/SIMULATION_SMOOTH_DEMO.md).
 
 
 ---

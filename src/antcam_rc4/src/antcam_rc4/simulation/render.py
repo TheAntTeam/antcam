@@ -1,22 +1,26 @@
 """Pure simulation rendering models and snapshot converters.
 
-This module has no kernel dependency and no STEP import. It converts a
-``PrismMeshSnapshot`` into plain triangle meshes and path lines for a standalone
-OpenGL viewer.
+No Qt, no kernel, no STEP import. Converts material snapshots into plain triangle meshes and
+path lines for the OpenGL viewers:
+
+- ``SmoothMeshSnapshot`` (``smooth_columns``, display backend) and ``HeightfieldSnapshot``
+  (``heightfield``, verification backend) are converted here;
+- any other snapshot can render itself through the :class:`SelfRendering` protocol
+  (e.g. the experimental prism mesh).
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from typing import Any
+from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
 from shapely.geometry import Polygon
 from shapely.ops import triangulate
 
-from antcam_rc4.simulation.contracts import ToolProfile
+from antcam_rc4.simulation.backends.heightfield import HeightfieldSnapshot
+from antcam_rc4.simulation.contracts import StockBounds, ToolProfile
 from antcam_rc4.simulation.local_smooth import SmoothColumn, SmoothMeshSnapshot
-from antcam_rc4.simulation.mesh import Prism, PrismKind, PrismMeshSnapshot
 
 Point3 = tuple[float, float, float]
 Color = tuple[float, float, float, float]
@@ -42,6 +46,24 @@ class RenderMesh:
         return int(self.triangles.shape[0])
 
 
+@runtime_checkable
+class SelfRendering(Protocol):
+    """A snapshot type that converts itself (used by experimental backends)."""
+
+    @property
+    def bounds(self) -> StockBounds: ...
+
+    @property
+    def element_count(self) -> int: ...
+
+    def render_meshes(self) -> tuple[RenderMesh, ...]: ...
+
+    def render_wireframe(self) -> tuple[LineSegment, ...]: ...
+
+
+Snapshot = SmoothMeshSnapshot | HeightfieldSnapshot | SelfRendering
+
+
 @dataclass(frozen=True, slots=True)
 class RenderScene:
     meshes: tuple[RenderMesh, ...]
@@ -52,7 +74,7 @@ class RenderScene:
     wireframe: bool = False
 
 
-def _add_triangle(
+def add_triangle(
     positions: list[Point3],
     triangles: list[tuple[int, int, int]],
     points: tuple[Point3, Point3, Point3],
@@ -62,7 +84,7 @@ def _add_triangle(
     triangles.append((start, start + 1, start + 2))
 
 
-def _base_triangles(base: list[tuple[float, float]]) -> tuple[tuple[tuple[float, float], ...], ...]:
+def base_triangles(base: list[tuple[float, float]]) -> tuple[tuple[tuple[float, float], ...], ...]:
     """Triangulate a possibly concave prism base without fan chords."""
     if len(base) == 3:
         return (tuple(base),)
@@ -85,29 +107,6 @@ def _base_triangles(base: list[tuple[float, float]]) -> tuple[tuple[tuple[float,
     return tuple(result)
 
 
-def _add_prism(
-    positions: list[Point3],
-    triangles: list[tuple[int, int, int]],
-    prism: Prism,
-) -> None:
-    base = [(float(x), float(y)) for x, y in prism.base]
-    if len(base) < 3:
-        return
-    for triangle in _base_triangles(base):
-        top = [(x, y, prism.z1) for x, y in triangle]
-        bottom = [(x, y, prism.z0) for x, y in triangle]
-        _add_triangle(positions, triangles, (top[0], top[1], top[2]))
-        _add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
-    for index in range(len(base)):
-        nxt = (index + 1) % len(base)
-        a0 = (base[index][0], base[index][1], prism.z0)
-        b0 = (base[nxt][0], base[nxt][1], prism.z0)
-        b1 = (base[nxt][0], base[nxt][1], prism.z1)
-        a1 = (base[index][0], base[index][1], prism.z1)
-        _add_triangle(positions, triangles, (a0, b0, b1))
-        _add_triangle(positions, triangles, (a0, b1, a1))
-
-
 def _add_smooth_column(
     positions: list[Point3],
     triangles: list[tuple[int, int, int]],
@@ -119,11 +118,11 @@ def _add_smooth_column(
     if len(base) < 3:
         return
     top_map = {(round(x, 7), round(y, 7)): z for x, y, z in column.top}
-    for triangle in _base_triangles(base):
+    for triangle in base_triangles(base):
         top = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
         bottom = [(x, y, column.z0) for x, y in triangle]
-        _add_triangle(positions, triangles, (top[0], top[1], top[2]))
-        _add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
+        add_triangle(positions, triangles, (top[0], top[1], top[2]))
+        add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
     if not sides:
         return
     for index in range(len(base)):
@@ -134,8 +133,8 @@ def _add_smooth_column(
         b0 = (bx, by, column.z0)
         b1 = (bx, by, top_map.get((round(bx, 7), round(by, 7)), column.top_z_min))
         a1 = (ax, ay, top_map.get((round(ax, 7), round(ay, 7)), column.top_z_min))
-        _add_triangle(positions, triangles, (a0, b0, b1))
-        _add_triangle(positions, triangles, (a0, b1, a1))
+        add_triangle(positions, triangles, (a0, b0, b1))
+        add_triangle(positions, triangles, (a0, b1, a1))
 
 
 def smooth_snapshot_to_mesh(
@@ -178,25 +177,92 @@ def smooth_wireframe(snapshot: SmoothMeshSnapshot) -> tuple[LineSegment, ...]:
     return tuple(lines)
 
 
+def heightfield_to_mesh(
+    snapshot: HeightfieldSnapshot,
+    *,
+    name: str = "stock",
+    color: Color = (0.52, 0.67, 0.82, 1.0),
+) -> RenderMesh:
+    """Top surface through the cell centres plus side walls and bottom of the stock.
+
+    Vectorized: two triangles per 2×2 block of inside cells. Vertical walls between cells
+    appear as one-cell-wide slopes; that is the visual limit of a Z-map.
+    """
+    z = snapshot.z.astype(np.float32, copy=False)
+    inside = snapshot.inside
+    ny, nx = z.shape
+    xx, yy = np.meshgrid(snapshot.x.astype(np.float32), snapshot.y.astype(np.float32))
+    top = np.stack((xx, yy, z), axis=-1).reshape(-1, 3)
+    index = np.arange(ny * nx, dtype=np.int32).reshape(ny, nx)
+    quad = inside[:-1, :-1] & inside[:-1, 1:] & inside[1:, :-1] & inside[1:, 1:]
+    a = index[:-1, :-1][quad]
+    b = index[:-1, 1:][quad]
+    c = index[1:, 1:][quad]
+    d = index[1:, :-1][quad]
+    triangles = [np.stack((a, b, c), axis=1), np.stack((a, c, d), axis=1)]
+    vertices = [top]
+
+    bottom_z = np.float32(snapshot.bounds.bottom_z)
+    rows, cols = np.nonzero(inside)
+    if rows.size and rows.min() < rows.max() and cols.min() < cols.max():
+        r0, r1, c0, c1 = rows.min(), rows.max(), cols.min(), cols.max()
+        # One closed boundary loop (counter-clockwise seen from +Z), corners not repeated.
+        loop = np.concatenate(
+            (
+                index[r0, c0:c1],
+                index[r0:r1, c1],
+                index[r1, c1:c0:-1],
+                index[r1:r0:-1, c0],
+            )
+        ).astype(np.int32)
+        offset = len(top)
+        lower_points = top[loop].copy()
+        lower_points[:, 2] = bottom_z
+        vertices.append(lower_points)
+        lower = np.arange(offset, offset + len(loop), dtype=np.int32)
+        upper_next = np.roll(loop, -1)
+        lower_next = np.roll(lower, -1)
+        triangles.append(np.stack((loop, lower, lower_next), axis=1))
+        triangles.append(np.stack((loop, lower_next, upper_next), axis=1))
+        # Bottom: fan over the (convex, rectangular) lower loop, facing -Z.
+        triangles.append(np.stack((np.full(len(lower) - 2, lower[0]), lower[2:], lower[1:-1]), axis=1))
+    all_triangles = np.concatenate(triangles, axis=0) if triangles else np.empty((0, 3), dtype=np.int32)
+    return RenderMesh(
+        name=name,
+        vertices=np.concatenate(vertices, axis=0).astype(np.float32, copy=False),
+        triangles=all_triangles.astype(np.int32, copy=False),
+        color=color,
+        face_count=int(quad.sum()),
+    )
+
+
 def snapshot_to_mesh(
-    snapshot: PrismMeshSnapshot | SmoothMeshSnapshot,
+    snapshot: Snapshot,
     *,
     name: str = "stock",
     color: Color = (0.56, 0.65, 0.76, 1.0),
 ) -> RenderMesh:
+    """One mesh for the whole material state (stock + cut surfaces)."""
     if isinstance(snapshot, SmoothMeshSnapshot):
         return smooth_snapshot_to_mesh(snapshot, name=name, color=color)
-    positions: list[Point3] = []
-    triangles: list[tuple[int, int, int]] = []
-    for layer in snapshot.layers:
-        for prism in layer.prisms:
-            _add_prism(positions, triangles, prism)
+    if isinstance(snapshot, HeightfieldSnapshot):
+        return heightfield_to_mesh(snapshot, name=name, color=color)
+    meshes = snapshot.render_meshes()
+    if len(meshes) == 1:
+        return meshes[0]
+    vertices: list[np.ndarray] = []
+    triangles: list[np.ndarray] = []
+    offset = 0
+    for mesh in meshes:
+        vertices.append(mesh.vertices)
+        triangles.append(mesh.triangles + offset)
+        offset += len(mesh.vertices)
     return RenderMesh(
         name=name,
-        vertices=np.asarray(positions, dtype=np.float32),
-        triangles=np.asarray(triangles, dtype=np.int32),
+        vertices=np.concatenate(vertices, axis=0),
+        triangles=np.concatenate(triangles, axis=0),
         color=color,
-        face_count=sum(len(layer.prisms) for layer in snapshot.layers),
+        face_count=sum(mesh.face_count for mesh in meshes),
     )
 
 
@@ -268,32 +334,8 @@ def tool_to_mesh(
     )
 
 
-def prism_wireframe(snapshot: PrismMeshSnapshot) -> tuple[LineSegment, ...]:
-    """Every prism edge, colored by cell kind, for geometry inspection."""
-    colors = {
-        PrismKind.QUAD: (0.20, 0.85, 0.40, 0.95),
-        PrismKind.TRI: (1.00, 0.45, 0.15, 0.95),
-        PrismKind.POLY: (0.20, 0.55, 1.00, 0.95),
-    }
-    lines: list[LineSegment] = []
-    for layer in snapshot.layers:
-        for prism in layer.prisms:
-            base = [(float(x), float(y)) for x, y in prism.base]
-            if len(base) < 3:
-                continue
-            color = colors.get(prism.kind, (1.0, 1.0, 1.0, 0.9))
-            for index in range(len(base)):
-                nxt = (index + 1) % len(base)
-                ax, ay = base[index]
-                bx, by = base[nxt]
-                lines.append(LineSegment((ax, ay, prism.z0), (bx, by, prism.z0), color))
-                lines.append(LineSegment((ax, ay, prism.z1), (bx, by, prism.z1), color))
-                lines.append(LineSegment((ax, ay, prism.z0), (ax, ay, prism.z1), color))
-    return tuple(lines)
-
-
 def make_scene(
-    snapshot: PrismMeshSnapshot | SmoothMeshSnapshot,
+    snapshot: Snapshot,
     tool: ToolProfile,
     tip: Point3,
     *,
@@ -316,24 +358,32 @@ def make_scene(
             sides=False,
         )
         meshes = (stock_mesh, cut_mesh)
+    elif isinstance(snapshot, HeightfieldSnapshot):
+        meshes = (heightfield_to_mesh(snapshot),)
     else:
-        meshes = (snapshot_to_mesh(snapshot),)
+        meshes = snapshot.render_meshes()
     tool_mesh = tool_to_mesh(tool, tip, length_mm=tool_length_mm)
     bounds = snapshot.bounds
     lines = list(LineSegment(start, end, (0.96, 0.62, 0.20, 0.9)) for start, end in path_segments)
     if wireframe:
         if isinstance(snapshot, SmoothMeshSnapshot):
             lines.extend(smooth_wireframe(snapshot))
-        else:
-            lines.extend(prism_wireframe(snapshot))
+        elif not isinstance(snapshot, HeightfieldSnapshot):
+            lines.extend(snapshot.render_wireframe())
     return RenderScene(
         meshes=meshes + (tool_mesh,),
         bbox_min=(bounds.min_x, bounds.min_y, min(bounds.bottom_z, tip[2])),
         bbox_max=(bounds.max_x, bounds.max_y, max(bounds.top_z, tip[2] + tool_length_mm)),
         lines=tuple(lines),
-        metadata=(("elements", snapshot.element_count),),
+        metadata=(("elements", _element_count(snapshot)),),
         wireframe=wireframe,
     )
+
+
+def _element_count(snapshot: Snapshot) -> int:
+    if isinstance(snapshot, HeightfieldSnapshot):
+        return int(snapshot.inside.sum())
+    return int(snapshot.element_count)
 
 
 __all__ = [
@@ -342,8 +392,12 @@ __all__ = [
     "Point3",
     "RenderMesh",
     "RenderScene",
+    "SelfRendering",
+    "Snapshot",
+    "add_triangle",
+    "base_triangles",
+    "heightfield_to_mesh",
     "make_scene",
-    "prism_wireframe",
     "smooth_snapshot_to_mesh",
     "smooth_wireframe",
     "snapshot_to_mesh",

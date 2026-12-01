@@ -16,9 +16,9 @@ su cui costruire il CAM.
 - **Calcolatore parametrico** per tutti i tipi di bit, con export CSV (`antcam-calc`).
 - **Registro utensili** con ID fisico, storico ore/lavoro, usura e raccomandazione
   di sostituzione (`antcam-tool`).
-- **Simulazione materiale modulare** (`simulation/`): backend heightfield con
-  profili flat/ball/bull/vbit/drill, rest map, engagement e collisioni base;
-  il runner è indipendente dal backend.
+- **Simulazione materiale modulare** (`simulation/`, ADR-002): `heightfield` per la verifica
+  (volume, rest map, engagement, collisioni), `smooth_columns` per la vista; profili
+  flat/ball/bull/vbit/drill; il runner è indipendente dal backend.
 - **Playback 3D nella UI principale**: tab `Simulation`, utensili demo, slider
   temporale e viewer OpenGL.
 
@@ -100,6 +100,7 @@ uv run --project src\antcam_rc4 antcam-tool init
 uv run --project src\antcam_rc4 antcam-tool recommend --all
 
 uv run --project src\antcam_rc4 antcam-sim demo --out simulation_demo.json --png simulation_demo.png
+uv run --project src\antcam_rc4 antcam-sim-view --demo pocket
 ```
 
 ## Prossimi passi

@@ -9,8 +9,12 @@ SimulationRunner orchestrazione moves/metriche
 registry         sostituzione del backend
 ```
 
-Il runner non conosce la Z-map. Il backend heightfield è la prima
-implementazione, non l’unica.
+Il runner non conosce la Z-map. La scelta dei backend è in
+[ADR-002](../../../docs/ADR-002-simulation-backends.md):
+
+- `heightfield` — **verifica**: unica fonte di verità per volume, rest, engagement, collisioni;
+- `smooth_columns` — **solo vista** per il playback in UI (una Z per mossa: niente rampe);
+- prototipi e `prism_mesh` in `experimental/`, fuori dall'API pubblica.
 
 ## Struttura
 
@@ -20,9 +24,18 @@ simulation/
 ├── profiles.py               # flat/ball/bull/vbit/drill
 ├── runner.py                 # simulation loop backend-agnostic
 ├── registry.py               # register/create backend
-└── backends/
-    └── heightfield.py        # Z-map regolare
+├── timeline.py               # playback precalcolato (snapshot per frame)
+├── render.py                 # snapshot → RenderMesh (heightfield, smooth, SelfRendering)
+├── demo.py, cli.py           # job demo e CLI antcam-sim (report JSON/PNG, niente Qt)
+├── local_corridor.py         # mesh locale adattiva (usata da smooth_columns)
+├── local_smooth.py           # colonne con top continuo (usate da smooth_columns)
+├── backends/
+│   ├── heightfield.py        # Z-map regolare — verifica
+│   └── smooth_columns.py     # colonne adattive — vista
+└── experimental/             # prototipi, prism_mesh (registrato solo se importato)
 ```
+
+Il playback 3D è un entry point UI: `antcam-sim-view --demo pocket`.
 
 ## Backend protocol
 
@@ -110,9 +123,9 @@ La direzione successiva è una mesh non conforme in stile MFEM, ma custom:
 
 Prototipo e Pareto:
 
-- [PRISM_MESH_PREVIEW.md](../../../docs/PRISM_MESH_PREVIEW.md)
-- [PRISM_MESH_PARETO.md](../../../docs/PRISM_MESH_PARETO.md)
-- script: `tools/prism_mesh_preview.py`
+- [PRISM_MESH_PARETO.md](../../../docs/reports/simulation/PRISM_MESH_PARETO.md)
+- [PRISM_MESH_PARETO.md](../../../docs/reports/simulation/PRISM_MESH_PARETO.md)
+- script: `tools/prototypes/prism_mesh_preview.py`
 
 ## Test 2D di riferimento
 
@@ -127,10 +140,10 @@ Script:
 
 ```bash
 cd src/antcam_rc4
-.venv/bin/python tools/planar_tool_test.py
+.venv/bin/python tools/prototypes/planar_tool_test.py
 ```
 
-Dettaglio: [PLANAR_TOOL_TEST.md](../../../docs/PLANAR_TOOL_TEST.md).
+Dettaglio: [PLANAR_TOOL_TEST.md](../../../docs/reports/simulation/PLANAR_TOOL_TEST.md).
 
 ## Local corridor
 
@@ -140,17 +153,17 @@ La mesh può essere limitata solo al corridoio del toolpath:
 - `remove_tool_from_corridor`;
 - fuori dal corridoio non viene costruita mesh.
 
-Dettaglio: [LOCAL_CORRIDOR_TEST.md](../../../docs/LOCAL_CORRIDOR_TEST.md).
+Dettaglio: [LOCAL_CORRIDOR_TEST.md](../../../docs/reports/simulation/LOCAL_CORRIDOR_TEST.md).
 
 ## Test depth Z
 
-Il test `tools/layered_z_test.py` applica la stessa mesh XY su layer Z:
+Il test `tools/prototypes/layered_z_test.py` applica la stessa mesh XY su layer Z:
 
 - sezione efficace ball per layer;
 - rimozione completa delle celle coperte;
 - clipping/triangolazione delle celle parziali.
 
-Dettaglio: [PLANAR_ZLAYERS_TEST.md](../../../docs/PLANAR_ZLAYERS_TEST.md).
+Dettaglio: [PLANAR_ZLAYERS_TEST.md](../../../docs/reports/simulation/PLANAR_ZLAYERS_TEST.md).
 
 ## Local corridor 2.5D
 
@@ -161,14 +174,14 @@ Dettaglio: [PLANAR_ZLAYERS_TEST.md](../../../docs/PLANAR_ZLAYERS_TEST.md).
 - tool che abbassa la top;
 - check volume.
 
-Dettaglio: [LOCAL_COLUMNS_3D_TEST.md](../../../docs/LOCAL_COLUMNS_3D_TEST.md).
+Dettaglio: [LOCAL_COLUMNS_3D_TEST.md](../../../docs/reports/simulation/LOCAL_COLUMNS_3D_TEST.md).
 
 ## Smooth top (no Z layers)
 
 `local_smooth.py` valuta la quota superiore per vertice dal profilo del tool:
 niente layer Z intermedi e niente scalini.
 
-Dettaglio: [LOCAL_SMOOTH_TEST.md](../../../docs/LOCAL_SMOOTH_TEST.md).
+Dettaglio: [LOCAL_SMOOTH_TEST.md](../../../docs/reports/simulation/LOCAL_SMOOTH_TEST.md).
 
 ## Backend `smooth_columns`
 
@@ -180,14 +193,14 @@ Dettaglio: [LOCAL_SMOOTH_TEST.md](../../../docs/LOCAL_SMOOTH_TEST.md).
 - top surface continua per vertice;
 - snapshot immutabili per il playback.
 
-Demo: [SIMULATION_SMOOTH_DEMO.md](../../../docs/SIMULATION_SMOOTH_DEMO.md).
+Demo: [SIMULATION_SMOOTH_DEMO.md](../../../docs/reports/simulation/SIMULATION_SMOOTH_DEMO.md).
 
 ## Z refinement locale
 
 `local_columns_z.py` crea un piano Z alla quota del path e discretizza solo
 sopra; sotto resta una base intatta.
 
-Dettaglio: [LOCAL_COLUMNS_Z_TEST.md](../../../docs/LOCAL_COLUMNS_Z_TEST.md).
+Dettaglio: [LOCAL_COLUMNS_Z_TEST.md](../../../docs/reports/simulation/LOCAL_COLUMNS_Z_TEST.md).
 
 ## Profili V-bit / ball con Z refinement
 
@@ -198,7 +211,7 @@ Test Z-refined con V-bit e ball:
 - clip XY con raggio efficace per layer;
 - rendering OpenGL.
 
-Dettaglio: [LOCAL_COLUMNS_PROFILES_Z_TEST.md](../../../docs/LOCAL_COLUMNS_PROFILES_Z_TEST.md).
+Dettaglio: [LOCAL_COLUMNS_PROFILES_Z_TEST.md](../../../docs/reports/simulation/LOCAL_COLUMNS_PROFILES_Z_TEST.md).
 
 ## Rimozione diretta delle colonne
 
@@ -206,7 +219,7 @@ La shell può essere evitata: si rimuovono solo le colonne completamente dentro
 il tool, le altre restano con le facce originali. Le colonne toccate sono
 colorate diversamente.
 
-Dettaglio: [LOCAL_COLUMNS_REMOVE_TEST.md](../../../docs/LOCAL_COLUMNS_REMOVE_TEST.md).
+Dettaglio: [LOCAL_COLUMNS_REMOVE_TEST.md](../../../docs/reports/simulation/LOCAL_COLUMNS_REMOVE_TEST.md).
 
 ## Shell di chiusura
 
@@ -217,7 +230,7 @@ Dettaglio: [LOCAL_COLUMNS_REMOVE_TEST.md](../../../docs/LOCAL_COLUMNS_REMOVE_TES
 - edge incidence;
 - check volume.
 
-Dettaglio: [LOCAL_SHELL_TEST.md](../../../docs/LOCAL_SHELL_TEST.md).
+Dettaglio: [LOCAL_SHELL_TEST.md](../../../docs/reports/simulation/LOCAL_SHELL_TEST.md).
 
 ## Test 3D swept tube
 
@@ -229,7 +242,7 @@ Prototipo 3D locale:
 - sezione YZ non conforme;
 - rimozione/clipping e prismi triangolari.
 
-Dettaglio: [SWEPT_TUBE_3D_TEST.md](../../../docs/SWEPT_TUBE_3D_TEST.md).
+Dettaglio: [SWEPT_TUBE_3D_TEST.md](../../../docs/reports/simulation/SWEPT_TUBE_3D_TEST.md).
 
 ## CLI demo
 
@@ -245,15 +258,15 @@ uv run --project src/antcam_rc4 antcam-sim demo
 ```
 
 Genera `simulation_demo.json` e `simulation_demo.png`.
-Dettaglio: [SIMULATION_DEMO.md](../../../docs/SIMULATION_DEMO.md).
+Dettaglio: [SIMULATION_DEMO.md](../../../docs/reports/simulation/SIMULATION_DEMO.md).
 
 Viewer 3D demo:
 
 ```bash
-uv run --project src/antcam_rc4 antcam-sim demo --viewer --no-png
+uv run --project src/antcam_rc4 antcam-sim-view --demo pocket
 ```
 
-Dettaglio: [SIMULATION_3D_VIEWER.md](../../../docs/SIMULATION_3D_VIEWER.md).
+Dettaglio: [SIMULATION_3D_VIEWER.md](../../../docs/reports/simulation/SIMULATION_3D_VIEWER.md).
 
 ## Backend heightfield attuale
 

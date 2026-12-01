@@ -22,6 +22,7 @@ antcam-kb = "antcam_rc4.knowledge.cli:main"
 antcam-calc = "antcam_rc4.calculators.cli:main"
 antcam-tool = "antcam_rc4.tooling.cli:main"
 antcam-sim = "antcam_rc4.simulation.cli:main"
+antcam-sim-view = "antcam_rc4.ui.simulation_viewer:main"
 
 [project.optional-dependencies]
 knowledge = ["pypdf>=5"]
@@ -62,6 +63,7 @@ testpaths = ["tests"]
 markers = [
     "gui: needs Qt/OpenGL (run with QT_QPA_PLATFORM=offscreen when headless)",
     "slow: takes more than a few seconds",
+    "experimental: tests of simulation prototypes (simulation/experimental); deselect with -m 'not experimental'",
 ]
 
 [tool.ty.src]
