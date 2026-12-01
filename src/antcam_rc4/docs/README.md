@@ -9,6 +9,7 @@ Stato dei moduli: **[STATUS.md](STATUS.md)**.
 | [CAM_VISION_REPORT.md](CAM_VISION_REPORT.md) | visione, direttive D1–D10, architettura target, roadmap A–G |
 | [ADR-001-solidcraft-kernel.md](ADR-001-solidcraft-kernel.md) | kernel geometrico unico, rimozione OCP (attuato) |
 | [ADR-002-simulation-backends.md](ADR-002-simulation-backends.md) | backend di simulazione: heightfield = verifica, smooth_columns = vista |
+| [RESEARCH_SIMULATION.md](RESEARCH_SIMULATION.md) | ricerca: simulazione realistica e leggera (dexel, voxel gerarchici, LOD, rendering heightfield) |
 | [TOOLPATH_ENGINE_PRINCIPLES.md](TOOLPATH_ENGINE_PRINCIPLES.md) | motore toolpath clean-room, principi |
 | [PLAN_RC4_STABILIZATION.md](PLAN_RC4_STABILIZATION.md) | **piano corrente**: stabilizzazione fasi 1–5 |
 | [STATUS.md](STATUS.md) | maturità dei moduli, qualità, avanzamento piano |

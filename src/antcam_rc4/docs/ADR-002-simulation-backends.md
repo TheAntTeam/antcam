@@ -55,7 +55,8 @@ leggera**, in cui ciò che si vede è ciò che è stato verificato. Due rapprese
 Prossimo passo: ricerca su rappresentazioni del materiale e tecniche di rendering che uniscano
 accuratezza e leggerezza (heightfield multi-risoluzione/quadtree, dexel/tri-dexel, indici spaziali,
 estrazione di superfici e normali, GPU), con l'obiettivo di sostituire `smooth_columns` con una vista
-derivata dallo stato di verifica. Gli esiti andranno in un ADR successivo.
+derivata dallo stato di verifica. Esiti: [RESEARCH_SIMULATION.md](RESEARCH_SIMULATION.md);
+gli esiti andranno in un ADR successivo.
 
 ## 4. Conseguenze
 
