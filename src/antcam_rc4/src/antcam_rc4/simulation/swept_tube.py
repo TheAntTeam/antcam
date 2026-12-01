@@ -148,6 +148,11 @@ def _root_cells(radius: float, base: float) -> list[tuple[float, float, float, f
     return cells
 
 
+def _triangle_xy(triangle: Polygon) -> tuple[tuple[float, float], tuple[float, float], tuple[float, float]]:
+    (x0, y0), (x1, y1), (x2, y2) = list(triangle.exterior.coords)[:3]
+    return (float(x0), float(y0)), (float(x1), float(y1)), (float(x2), float(y2))
+
+
 def _triangulate_inside(polygon: Polygon) -> tuple[Polygon, ...]:
     triangles: list[Polygon] = []
     for triangle in triangulate(polygon):
@@ -235,7 +240,7 @@ def build_swept_tube(
     path = LineString([(0.0, 0.0), (length_mm, 0.0)])
     prisms = tuple(
         TubePrism(
-            triangle=tuple((float(x), float(y)) for x, y in list(triangle.exterior.coords)[:-1]),
+            triangle=_triangle_xy(triangle),
             x0=0.0,
             x1=length_mm,
         )

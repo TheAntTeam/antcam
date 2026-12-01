@@ -145,7 +145,7 @@ def simulate(
     return hf
 
 
-def style_3d(ax, hf: PreviewHeightfield, title: str) -> None:
+def style_3d(ax, hf: PreviewHeightfield, title: str):
     xx, yy = np.meshgrid(hf.x, hf.y)
     surf = ax.plot_surface(
         xx,

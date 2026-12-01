@@ -107,8 +107,9 @@ def calculate(
     All inputs are explicit. Missing values fall back to presets and are marked
     with a warning. Machine limits are hard clamps.
     """
-    if getattr(tool, "status", "active") in {"retired", "broken"}:
-        raise ValueError(f"tool {tool.id} is {tool.status}; replace it before calculating")
+    status = getattr(tool, "status", "active")
+    if status in {"retired", "broken"}:
+        raise ValueError(f"tool {tool.id} is {status}; replace it before calculating")
     if tool.diameter_mm <= 0.0:
         raise ValueError("tool diameter must be positive")
     if tool.flutes <= 0:

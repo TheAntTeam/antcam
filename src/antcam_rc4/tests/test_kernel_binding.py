@@ -61,7 +61,7 @@ def test_import_mesh_and_ids() -> None:
     circle_edges = [edge for edge in topology.edges if edge.circle is not None]
     assert circle_edges
     assert all(edge.curve_kind == "circle" for edge in circle_edges)
-    assert all(edge.circle["radius"] > 0.0 for edge in circle_edges)
+    assert all(circle["radius"] > 0.0 for edge in circle_edges if (circle := edge.circle) is not None)
     assert [edge.index for edge in topology.edges] == list(range(body.edge_count))
 
     assert body.bbox_min[0] <= body.bbox_max[0]

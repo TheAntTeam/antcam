@@ -46,10 +46,14 @@ class OrbitCamera:
     def eye(self) -> QVector3D:
         yaw = math.radians(self.yaw_deg)
         pitch = math.radians(self.pitch_deg)
-        return self.target + self.distance * QVector3D(
-            math.cos(pitch) * math.cos(yaw),
-            math.cos(pitch) * math.sin(yaw),
-            math.sin(pitch),
+        return (
+            self.target
+            + QVector3D(
+                math.cos(pitch) * math.cos(yaw),
+                math.cos(pitch) * math.sin(yaw),
+                math.sin(pitch),
+            )
+            * self.distance
         )
 
     def view_matrix(self) -> QMatrix4x4:

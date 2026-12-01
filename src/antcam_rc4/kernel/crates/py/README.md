@@ -55,7 +55,7 @@ from antcam_solidcraft import StepDocument
 doc = StepDocument.from_path("bracket.step")
 print(doc.schema, doc.system, doc.warnings)
 
-for body in doc.bodies:
+for body in doc.bodies():
     print(body.name, body.closed, body.face_count, body.edge_count)
     print(body.bbox_min, body.bbox_max)
 

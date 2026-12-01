@@ -3,10 +3,10 @@
 from __future__ import annotations
 
 from pathlib import Path
-from types import SimpleNamespace
 
 import pytest
 
+from antcam_rc4.calculators.models import CutResult
 from antcam_rc4.tooling.models import Tool, ToolEvent, ToolModel, ToolUsage
 from antcam_rc4.tooling.store import ToolingError, ToolStore
 from antcam_rc4.tooling.wear import material_factor, operation_factor, status_from_wear
@@ -111,13 +111,25 @@ def test_measurement_can_drive_replacement(tmp_path: Path) -> None:
 
 
 def test_log_cut_result_uses_calculator_operating_point(tmp_path: Path) -> None:
-    result = SimpleNamespace(
-        operation_id="adaptive",
+    result = CutResult(
+        tool_id="T-0001",
         material_id="aluminum_6061",
+        operation_id="adaptive",
         rpm=12000.0,
         feed_mm_min=400.0,
+        fz_mm_tooth=0.0167,
+        hm_max_mm=0.0167,
+        vc_effective_m_min=120.0,
         ae_mm=0.5,
         ap_mm=2.0,
+        effective_diameter_mm=3.175,
+        fc_n=None,
+        power_w=None,
+        power_ok=None,
+        mrr_mm3_min=400.0,
+        scallop_mm=None,
+        taylor_life_min=None,
+        deflection_mm=None,
     )
     with ToolStore(tmp_path / "tools.db") as store:
         store.add_model(_model())

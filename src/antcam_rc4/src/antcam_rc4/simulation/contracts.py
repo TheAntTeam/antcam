@@ -12,6 +12,7 @@ from enum import StrEnum
 from typing import Any, Protocol, runtime_checkable
 
 import numpy as np
+import numpy.typing as npt
 
 Point3 = tuple[float, float, float]
 
@@ -212,16 +213,22 @@ class ToolProfile(Protocol):
     non-axisymmetric tools later.
     """
 
-    kind: str
-    center_cutting: bool
-    plunge_capable: bool
+    # Read-only members: frozen dataclasses (e.g. ``RevolvedToolProfile``) satisfy the protocol.
+    @property
+    def kind(self) -> str: ...
+
+    @property
+    def center_cutting(self) -> bool: ...
+
+    @property
+    def plunge_capable(self) -> bool: ...
 
     @property
     def radius_mm(self) -> float: ...
 
     def footprint_radius_mm(self) -> float: ...
 
-    def bottom_z(self, tip_z: float, dx: np.ndarray, dy: np.ndarray) -> np.ndarray: ...
+    def bottom_z(self, tip_z: float, dx: npt.ArrayLike, dy: npt.ArrayLike) -> np.ndarray: ...
 
 
 @runtime_checkable

@@ -347,7 +347,7 @@ class ToolStore:
         self._conn.commit()
         return replace(
             usage,
-            id=int(cursor.lastrowid),
+            id=_row_id(cursor),
             started_at=started_at,
             severity_factor=severity,
             wear_increment=increment,
@@ -453,7 +453,7 @@ class ToolStore:
             (tool_id, at, vb_mm, note),
         )
         self._conn.commit()
-        return ToolMeasurement(id=int(cursor.lastrowid), tool_id=tool_id, at=at, vb_mm=vb_mm, note=note)
+        return ToolMeasurement(id=_row_id(cursor), tool_id=tool_id, at=at, vb_mm=vb_mm, note=note)
 
     # ------------------------------------------------------------------ status
     def recommendation(self, tool_id: str) -> ToolRecommendation:
@@ -562,3 +562,10 @@ class ToolStore:
         return self._conn.execute(
             "SELECT * FROM tool_measurements WHERE tool_id = ? ORDER BY at", (tool_id,)
         ).fetchall()
+
+
+def _row_id(cursor: sqlite3.Cursor) -> int:
+    """Primary key of the row just inserted by ``cursor``."""
+    if cursor.lastrowid is None:
+        raise ToolingError("INSERT did not return a row id")
+    return int(cursor.lastrowid)

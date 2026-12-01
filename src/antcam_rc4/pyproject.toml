@@ -29,6 +29,7 @@ knowledge = ["pypdf>=5"]
 
 [dependency-groups]
 dev = [
+    "pypdf>=5",
     "pytest>=8",
     "ruff>=0.17",
     "ty>=0.0.115",
@@ -66,7 +67,7 @@ include = ["src", "tests", "tools"]
 
 # TODO(PLAN_RC4_STABILIZATION fase 3): remove with the OCP importer.
 [[tool.ty.overrides]]
-include = ["src/antcam_rc4/step_import.py"]
+include = ["src/antcam_rc4/step_import.py", "tests/test_step_import.py", "tests/test_features.py"]
 
 [tool.ty.overrides.rules]
 missing-module-member = "ignore"

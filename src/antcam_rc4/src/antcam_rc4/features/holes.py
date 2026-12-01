@@ -194,9 +194,9 @@ def _cylinder_bbox(
         abs(axis[index]) * half_length + radius * math.sqrt(max(0.0, 1.0 - axis[index] * axis[index]))
         for index in range(3)
     )
-    low = tuple(middle[index] - extents[index] for index in range(3))
-    high = tuple(middle[index] + extents[index] for index in range(3))
-    return low, high  # type: ignore[return-value]
+    low = (middle[0] - extents[0], middle[1] - extents[1], middle[2] - extents[2])
+    high = (middle[0] + extents[0], middle[1] + extents[1], middle[2] + extents[2])
+    return low, high
 
 
 def recognize_holes(

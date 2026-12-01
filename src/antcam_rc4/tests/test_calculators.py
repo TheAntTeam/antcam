@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -119,12 +120,7 @@ def test_calculator_accepts_tool_asset_and_warns_on_wear() -> None:
 
 def test_calculator_rejects_retired_tool_asset() -> None:
     asset = ToolAsset.from_tool_spec(TOOLS["flat_3_175_2f"])
-    retired = ToolAsset(
-        **{
-            **asset.to_dict(),
-            "status": "retired",
-        }
-    )
+    retired = replace(asset, status="retired")
     with pytest.raises(ValueError, match="retired"):
         calculate(
             retired,

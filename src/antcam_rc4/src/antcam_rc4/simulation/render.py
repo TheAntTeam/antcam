@@ -179,7 +179,7 @@ def smooth_wireframe(snapshot: SmoothMeshSnapshot) -> tuple[LineSegment, ...]:
 
 
 def snapshot_to_mesh(
-    snapshot: PrismMeshSnapshot,
+    snapshot: PrismMeshSnapshot | SmoothMeshSnapshot,
     *,
     name: str = "stock",
     color: Color = (0.56, 0.65, 0.76, 1.0),
@@ -293,7 +293,7 @@ def prism_wireframe(snapshot: PrismMeshSnapshot) -> tuple[LineSegment, ...]:
 
 
 def make_scene(
-    snapshot: PrismMeshSnapshot,
+    snapshot: PrismMeshSnapshot | SmoothMeshSnapshot,
     tool: ToolProfile,
     tip: Point3,
     *,

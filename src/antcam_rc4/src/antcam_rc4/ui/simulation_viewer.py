@@ -486,20 +486,21 @@ class SimulationPanel(QWidget):
         self._show_frame(0, fit=True)
 
     def _show_frame(self, index: int, *, fit: bool = False) -> None:
-        if self._timeline is None or self._tool is None:
+        timeline, tool = self._timeline, self._tool
+        if timeline is None or tool is None:
             return
-        index = max(0, min(index, len(self._timeline.frames) - 1))
+        index = max(0, min(index, len(timeline.frames) - 1))
         self._index = index
-        frame = self._timeline.frames[index]
+        frame = timeline.frames[index]
         path_on = self._path_check.isChecked()
         wire_on = self._wire_check.isChecked()
 
         def factory() -> RenderScene:
             return make_scene(
                 frame.snapshot,
-                self._tool,
+                tool,
                 frame.tip,
-                path_segments=self._timeline.path_segments if path_on else (),
+                path_segments=timeline.path_segments if path_on else (),
                 wireframe=wire_on,
             )
 
@@ -509,8 +510,8 @@ class SimulationPanel(QWidget):
         self._slider.setValue(index)
         self._syncing_slider = False
         self._status.setText(
-            f"frame {index + 1}/{len(self._timeline.frames)} · "
-            f"{self._tool.kind} Ø{self._tool.diameter_mm:g} mm · "
+            f"frame {index + 1}/{len(timeline.frames)} · "
+            f"{tool.kind} Ø{tool.diameter_mm:g} mm · "
             f"tip ({frame.tip[0]:.1f}, {frame.tip[1]:.1f}, {frame.tip[2]:.1f}) · "
             f"volume {frame.volume_mm3:.0f} mm³"
         )

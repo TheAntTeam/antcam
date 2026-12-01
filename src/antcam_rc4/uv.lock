@@ -20,6 +20,7 @@ knowledge = [
 
 [package.dev-dependencies]
 dev = [
+    { name = "pypdf" },
     { name = "pytest" },
     { name = "ruff" },
     { name = "ty" },
@@ -38,6 +39,7 @@ provides-extras = ["knowledge"]
 
 [package.metadata.requires-dev]
 dev = [
+    { name = "pypdf", specifier = ">=5" },
     { name = "pytest", specifier = ">=8" },
     { name = "ruff", specifier = ">=0.17" },
     { name = "ty", specifier = ">=0.0.115" },

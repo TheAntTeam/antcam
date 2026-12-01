@@ -174,7 +174,7 @@ def slot_wall_directions(
     slot has one pair (2 directions with sign, 1 without). We count signed
     directions to separate the two cases.
     """
-    keys: set[tuple[int, int, int]] = set()
+    keys: set[tuple[float, float, float]] = set()
     for wall in walls:
         normal = wall.plane_normal or wall.normal
         if normal is None or not wall.is_planar:

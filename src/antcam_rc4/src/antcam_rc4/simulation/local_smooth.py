@@ -34,13 +34,13 @@ class SmoothColumn:
 
     def __post_init__(self) -> None:
         if self._bbox_cache is None:
-            object.__setattr__(self, "_bbox_cache", tuple(float(v) for v in self.polygon.bounds))
+            object.__setattr__(self, "_bbox_cache", _bounds(self.polygon))
         if self._volume_cache is None:
             object.__setattr__(self, "_volume_cache", self._compute_volume())
 
     @property
     def bbox(self) -> tuple[float, float, float, float]:
-        return self._bbox_cache or tuple(float(v) for v in self.polygon.bounds)
+        return self._bbox_cache or _bounds(self.polygon)
 
     @property
     def area_mm2(self) -> float:
@@ -190,6 +190,11 @@ def stock_columns_from_mesh(
     return tuple(columns)
 
 
+def _bounds(polygon: Polygon) -> tuple[float, float, float, float]:
+    min_x, min_y, max_x, max_y = polygon.bounds
+    return float(min_x), float(min_y), float(max_x), float(max_y)
+
+
 def _triangles(polygon: Polygon) -> tuple[Polygon, ...]:
     from shapely.ops import triangulate
 
@@ -317,7 +322,8 @@ def _split_at_stock(
     stock: list[Polygon] = []
     for triangle in _triangles(polygon):
         coords = list(triangle.exterior.coords)[:3]
-        values = tuple(top_map.get((round(x, 7), round(y, 7)), top[0][2]) for x, y in coords)
+        z0, z1, z2 = (top_map.get((round(x, 7), round(y, 7)), top[0][2]) for x, y in coords)
+        values = (z0, z1, z2)
         cut_parts, stock_parts = _clip_triangle_by_stock(triangle, values, stock_top_z_mm)
         cut.extend(cut_parts)
         stock.extend(stock_parts)

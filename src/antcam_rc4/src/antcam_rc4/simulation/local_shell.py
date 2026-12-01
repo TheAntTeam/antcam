@@ -8,6 +8,7 @@ from typing import Any
 from antcam_rc4.simulation.local_columns import LocalColumnsResult
 
 Point3 = tuple[float, float, float]
+PointKey = tuple[float, float, float]
 
 
 @dataclass(frozen=True, slots=True)
@@ -66,14 +67,15 @@ class LocalShellResult:
     def volume_mm3(self) -> float:
         return self.columns.volume_mm3
 
-    def edge_incidence(self) -> dict[tuple[int, int, int], int]:
-        counts: dict[tuple[int, int, int], int] = {}
+    def edge_incidence(self) -> dict[tuple[PointKey, PointKey], int]:
+        counts: dict[tuple[PointKey, PointKey], int] = {}
         for face in self.faces:
             vertices = face.vertices
             for index in range(len(vertices)):
                 a = vertices[index]
                 b = vertices[(index + 1) % len(vertices)]
-                key = tuple(sorted((point_key(a), point_key(b))))
+                ka, kb = point_key(a), point_key(b)
+                key = (ka, kb) if ka <= kb else (kb, ka)
                 counts[key] = counts.get(key, 0) + 1
         return counts
 
@@ -137,7 +139,7 @@ class _Wall:
     z1: float
 
 
-def point_key(point: Point3, digits: int = 5) -> tuple[int, int, int]:
+def point_key(point: Point3, digits: int = 5) -> PointKey:
     return (round(point[0], digits), round(point[1], digits), round(point[2], digits))
 
 

@@ -7,6 +7,7 @@ from dataclasses import asdict, dataclass
 from typing import Any
 
 import numpy as np
+import numpy.typing as npt
 
 from antcam_rc4.simulation.contracts import ToolProfile
 
@@ -46,7 +47,7 @@ class RevolvedToolProfile:
     def footprint_radius_mm(self) -> float:
         return self.radius_mm
 
-    def bottom_z(self, tip_z: float, dx: np.ndarray, dy: np.ndarray) -> np.ndarray:
+    def bottom_z(self, tip_z: float, dx: npt.ArrayLike, dy: npt.ArrayLike) -> np.ndarray:
         dx = np.asarray(dx, dtype=np.float64)
         dy = np.asarray(dy, dtype=np.float64)
         radius = np.hypot(dx, dy)
