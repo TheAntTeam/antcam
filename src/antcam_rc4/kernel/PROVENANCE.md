@@ -38,6 +38,7 @@ Le modifiche ai file d'origine sono marcate nel sorgente con commenti `AntCAM:` 
 
 | Data | File | Modifica |
 |---|---|---|
+| 2026-11 | `crates/kernel/src/surface_kind.rs`, `crates/kernel/src/lib.rs` | `edge_circles()` batch esportata (riconoscimento cerchi O(E) invece di O(E²)); ex patch `solidcraft-edge-circles.patch` |
 
 ## Obblighi di licenza
 

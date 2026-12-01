@@ -78,12 +78,31 @@ pub struct EdgeCircle {
 /// lies on, if its curve is a circle or an arc of one. `None` for other curves, mesh bodies
 /// and an index out of range.
 pub fn edge_circle(b: &Body, edge: usize) -> Option<EdgeCircle> {
-    use mt::{BoundedCurve, ParametricCurve};
     if b.mesh.is_some() {
         return None;
     }
     let e = Body::unique_edges(&b.solid).into_iter().nth(edge)?;
-    let tol = (b.size() * 1e-7).max(1e-9) * 100.0;
+    edge_circle_of(b, &e)
+}
+
+// AntCAM: batch `edge_circles` + shared `edge_circle_of` (O(E) instead of O(E^2)).
+/// The circles (or arcs) all of the body's edges lie on, in the order of
+/// [`Body::edges`] and the tessellated mesh's edges. `None` entries are lines,
+/// freeform curves or other non-circular edges.
+///
+/// This is [`edge_circle`] for every edge at once: the body's unique edges are
+/// collected once instead of once per edge, so the cost is linear in the number
+/// of edges rather than quadratic.
+pub fn edge_circles(b: &Body) -> Vec<Option<EdgeCircle>> {
+    if b.mesh.is_some() {
+        return Vec::new();
+    }
+    Body::unique_edges(&b.solid).iter().map(|e| edge_circle_of(b, e)).collect()
+}
+
+fn edge_circle_of(b: &Body, e: &mt::Edge) -> Option<EdgeCircle> {
+    use mt::{BoundedCurve, ParametricCurve};
+    let tol = (b.size * 1e-7).max(1e-9) * 100.0;
     crate::guard("edge circle", || {
         let c = e.oriented_curve();
         let (t0, t1) = c.range_tuple();
