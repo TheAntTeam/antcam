@@ -1,0 +1,47 @@
+name: Kernel
+
+# Rust tests of the in-tree geometric kernel (src/antcam_rc4/kernel). They take ~10 minutes,
+# so they run only when the kernel changes (and on demand).
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+    paths:
+      - "src/antcam_rc4/kernel/**"
+      - ".github/workflows/kernel.yml"
+  pull_request:
+    paths:
+      - "src/antcam_rc4/kernel/**"
+      - ".github/workflows/kernel.yml"
+
+permissions: {}
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: src/antcam_rc4/kernel
+
+jobs:
+  cargo-test:
+    name: cargo test (kernel, geom)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          persist-credentials: false
+
+      - name: Rust toolchain (>= 1.95)
+        run: rustup toolchain install stable --profile minimal && rustup default stable
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: src/antcam_rc4/kernel -> target
+
+      # The PyO3 crate is a cdylib built against Python: it is covered by the Python tests.
+      - name: Tests
+        run: cargo test --locked --profile ci -p solidcraft-kernel -p solidcraft-geom
