@@ -177,3 +177,30 @@ def test_mesh_vertices_expand_through_triangles_with_colors() -> None:
     assert mesh.colors is not None
     first = mesh.triangles[0][0]
     assert np.allclose(data[0, 6:9], mesh.colors[first])
+
+
+def test_mesh_vertices_indexed_is_compact_and_keeps_normals_and_colors() -> None:
+    from antcam_rc4.ui.simulation_viewer import _mesh_vertices_indexed
+
+    backend = _backend()
+    mesh = snapshot_to_mesh(backend.snapshot())
+    interleaved, indices = _mesh_vertices_indexed(mesh)
+    # Compact: one row per vertex (not one per triangle corner), indices uint32.
+    assert interleaved.shape == (len(mesh.vertices), 9)
+    assert indices.dtype == np.uint32
+    assert len(indices) == 3 * mesh.triangle_count
+    assert indices.max() < len(mesh.vertices)
+    # Provided per-vertex normals/colors are preserved on the indexed rows.
+    assert mesh.normals is not None and mesh.colors is not None
+    assert np.allclose(interleaved[:, 3:6], mesh.normals, atol=1e-6)
+    assert np.allclose(interleaved[:, 6:9], mesh.colors, atol=1e-6)
+
+
+def test_vertex_normals_accumulate_face_normals() -> None:
+    from antcam_rc4.simulation.render import vertex_normals
+
+    # Two triangles sharing an edge: the shared vertex gets the sum of both face normals.
+    vertices = np.array([[0, 0, 0], [1, 0, 0], [0, 1, 0], [1, 1, 0]], dtype=np.float32)
+    triangles = np.array([[0, 1, 2], [1, 3, 2]], dtype=np.int32)
+    normals = vertex_normals(vertices, triangles)
+    assert np.allclose(normals, [[0, 0, 1]] * 4, atol=1e-6)

@@ -132,6 +132,18 @@ Criteri di decisione per la Fase B:
   volume vs riferimento) prima di adottarlo;
 - la vista (render) non deve mai fornire metriche: le metriche restano nel backend di verifica.
 
+## 5b. Fase B — progressi
+
+- **Step 0 (fatto, 2026-12-01)** — rendering indicizzato e mesh a vertici condivisi:
+  - le colonne `smooth_columns` ora emettono anelli top/bottom **una volta** e li riferiscono
+    (prima ogni triangolo aggiungeva 3 vertici nuovi: ~160k vertici/frame → ~50-100k);
+  - il viewer disegna con `glDrawElements` invece di `glDrawArrays`: niente più espansione CPU
+    per triangolo e upload VBO ridotto da ~9 MB a ~3-5 MB/frame;
+  - le normali per-vertice sono calcolate **una volta** nel precompute e salvate nella mesh.
+  - Risultato: CPU per frame ~27 ms → ~1-2 ms; precompute ~8 s → ~5,6 s.
+- **Prossimo**: simulazione/rappresentazione **su GPU** (tri-dexel in compute shader o depth-buffer
+  Z-map) per eliminare anche l'upload per-frame e supportare sottosquadri/4° asse.
+
 ## 6. Bibliografia (selezione)
 
 *Full text letti* — tri-level grid + envelope theory: Nie & Zhao, *Machines* 13:69 (2025), DOI

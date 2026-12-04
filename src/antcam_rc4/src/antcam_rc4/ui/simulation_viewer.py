@@ -34,11 +34,12 @@ from PySide6.QtWidgets import (
 )
 
 from antcam_rc4.simulation.demo import build_demo_timeline, demo_job, demo_jobs, demo_tools
-from antcam_rc4.simulation.render import RenderMesh, RenderScene, make_scene, material_meshes
+from antcam_rc4.simulation.render import RenderMesh, RenderScene, make_scene, material_meshes, vertex_normals
 from antcam_rc4.simulation.timeline import SimulationTimeline
 from antcam_rc4.ui.camera import OrbitCamera
 
 GL_FLOAT = 0x1406
+GL_UNSIGNED_INT = 0x1405
 GL_TRIANGLES = 0x0004
 GL_LINES = 0x0001
 GL_DEPTH_TEST = 0x0B71
@@ -166,6 +167,27 @@ def _mesh_vertices(mesh: RenderMesh) -> np.ndarray:
     return np.concatenate((positions, normals, colors), axis=1).astype(np.float32)
 
 
+def _mesh_vertices_indexed(mesh: RenderMesh) -> tuple[np.ndarray, np.ndarray]:
+    """Compact per-vertex (position, normal, color) rows plus uint32 triangle indices.
+
+    Indexed drawing avoids expanding every triangle's corners on the CPU and uploading them:
+    shared vertices are uploaded once, indices reference them.
+    """
+    vertices = mesh.vertices.astype(np.float32, copy=False)
+    count = len(vertices)
+    if mesh.normals is not None and len(mesh.normals) == count:
+        normals = mesh.normals.astype(np.float32, copy=False)
+    else:
+        normals = vertex_normals(mesh.vertices, mesh.triangles)
+    if mesh.colors is not None and len(mesh.colors) == count:
+        colors = mesh.colors.astype(np.float32, copy=False)
+    else:
+        colors = np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (count, 1))
+    interleaved = np.concatenate((vertices, normals, colors), axis=1).astype(np.float32, copy=False)
+    indices = mesh.triangles.astype(np.uint32).reshape(-1)
+    return interleaved, indices
+
+
 class _SceneCache:
     """Small LRU cache for precomputed render scenes.
 
@@ -208,9 +230,11 @@ class SimulationViewer(QOpenGLWidget):
         self._line_program: QOpenGLShaderProgram | None = None
         self._mesh_vao: QOpenGLVertexArrayObject | None = None
         self._mesh_vbo: QOpenGLBuffer | None = None
+        self._mesh_ibo: QOpenGLBuffer | None = None
         self._line_vao: QOpenGLVertexArrayObject | None = None
         self._line_vbo: QOpenGLBuffer | None = None
         self._mesh_vertex_count = 0
+        self._mesh_index_count = 0
         self._line_vertex_count = 0
         self._renderer_name = "unknown"
         self._vendor_name = "unknown"
@@ -254,6 +278,8 @@ class SimulationViewer(QOpenGLWidget):
             self._mesh_vao.create()
             self._mesh_vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
             self._mesh_vbo.create()
+            self._mesh_ibo = QOpenGLBuffer(QOpenGLBuffer.Type.IndexBuffer)
+            self._mesh_ibo.create()
             self._line_vao = QOpenGLVertexArrayObject()
             self._line_vao.create()
             self._line_vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
@@ -302,10 +328,41 @@ class SimulationViewer(QOpenGLWidget):
     def _upload_scene(self) -> None:
         if not self._ready or self._scene is None:
             return
-        blocks = [_mesh_vertices(mesh) for mesh in self._scene.meshes]
+        blocks: list[np.ndarray] = []
+        index_blocks: list[np.ndarray] = []
+        for mesh in self._scene.meshes:
+            interleaved, indices = _mesh_vertices_indexed(mesh)
+            if indices.size == 0:
+                continue
+            offset = sum(len(block) for block in blocks)
+            blocks.append(interleaved)
+            index_blocks.append(indices + np.uint32(offset))
         mesh_data = np.concatenate(blocks, axis=0) if blocks else np.empty((0, 9), dtype=np.float32)
+        index_data = np.concatenate(index_blocks) if index_blocks else np.empty((0,), dtype=np.uint32)
         self._mesh_vertex_count = len(mesh_data)
-        self._upload(self._mesh_vao, self._mesh_vbo, self._mesh_program, mesh_data, stride=9, solid=True)
+        self._mesh_index_count = len(index_data)
+        if (
+            self._mesh_vao is not None
+            and self._mesh_vbo is not None
+            and self._mesh_ibo is not None
+            and self._mesh_program is not None
+        ):
+            self._mesh_vao.bind()
+            self._mesh_vbo.bind()
+            self._mesh_vbo.allocate(mesh_data.tobytes(), mesh_data.nbytes)
+            self._mesh_ibo.bind()
+            self._mesh_ibo.allocate(index_data.tobytes(), index_data.nbytes)
+            self._mesh_program.bind()
+            self._mesh_program.enableAttributeArray(0)
+            self._mesh_program.setAttributeBuffer(0, GL_FLOAT, 0, 3, 9 * 4)
+            self._mesh_program.enableAttributeArray(1)
+            self._mesh_program.setAttributeBuffer(1, GL_FLOAT, 3 * 4, 3, 9 * 4)
+            self._mesh_program.enableAttributeArray(2)
+            self._mesh_program.setAttributeBuffer(2, GL_FLOAT, 6 * 4, 3, 9 * 4)
+            self._mesh_program.release()
+            self._mesh_vao.release()
+            self._mesh_vbo.release()
+            self._mesh_ibo.release()
 
         rows: list[tuple[float, float, float, float, float, float, float]] = []
         for line in self._scene.lines:
@@ -347,12 +404,12 @@ class SimulationViewer(QOpenGLWidget):
             return
         aspect = self.width() / max(self.height(), 1)
         mvp = self._camera.view_projection(aspect)
-        if self._mesh_vertex_count and self._mesh_program is not None and self._mesh_vao is not None:
+        if self._mesh_index_count and self._mesh_program is not None and self._mesh_vao is not None:
             self._mesh_program.bind()
             self._set_matrix(self._mesh_program, "u_view_projection", mvp)
             self._set_vector(self._mesh_program, "u_light_dir", (-0.45, -0.65, -1.0))
             self._mesh_vao.bind()
-            self._gl.glDrawArrays(GL_TRIANGLES, 0, self._mesh_vertex_count)
+            self._gl.glDrawElements(GL_TRIANGLES, self._mesh_index_count, GL_UNSIGNED_INT, 0)
             self._mesh_vao.release()
             self._mesh_program.release()
         if self._line_vertex_count and self._line_program is not None and self._line_vao is not None:

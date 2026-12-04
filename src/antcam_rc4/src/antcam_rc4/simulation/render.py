@@ -88,6 +88,24 @@ def add_triangle(
     triangles.append((start, start + 1, start + 2))
 
 
+def vertex_normals(vertices: np.ndarray, triangles: np.ndarray) -> np.ndarray:
+    """Smooth per-vertex normals by accumulating adjacent face normals (area weighted)."""
+    vertices = np.asarray(vertices, dtype=np.float64)
+    triangles = np.asarray(triangles, dtype=np.int64)
+    if triangles.size == 0:
+        return np.zeros((len(vertices), 3), dtype=np.float32)
+    p0 = vertices[triangles[:, 0]]
+    p1 = vertices[triangles[:, 1]]
+    p2 = vertices[triangles[:, 2]]
+    face_normals = np.cross(p1 - p0, p2 - p0)
+    acc = np.zeros_like(vertices)
+    np.add.at(acc, triangles[:, 0], face_normals)
+    np.add.at(acc, triangles[:, 1], face_normals)
+    np.add.at(acc, triangles[:, 2], face_normals)
+    lengths = np.linalg.norm(acc, axis=1, keepdims=True)
+    return (acc / np.maximum(lengths, 1e-12)).astype(np.float32)
+
+
 def base_triangles(base: list[tuple[float, float]]) -> tuple[tuple[tuple[float, float], ...], ...]:
     """Triangulate a possibly concave prism base without fan chords."""
     if len(base) == 3:
@@ -230,29 +248,22 @@ def _add_smooth_column(
                     add_triangle(positions, triangles, (a0, b0, b1))
                     add_triangle(positions, triangles, (a0, b1, a1))
             return
+    # Indexed column: emit the top and bottom rings once, then reference them. This shares the
+    # column's own vertices (the mesh is already per-column, so cross-column sharing is irrelevant)
+    # instead of appending three fresh vertices per triangle as the non-indexed path did.
+    top_offset = len(positions)
+    bottom_offset = top_offset + count
+    positions.extend((base[i][0], base[i][1], zs[i]) for i in range(count))
+    positions.extend((base[i][0], base[i][1], z0) for i in range(count))
     for i, j, k in tri_indices:
-        add_triangle(
-            positions,
-            triangles,
-            ((base[i][0], base[i][1], zs[i]), (base[j][0], base[j][1], zs[j]), (base[k][0], base[k][1], zs[k])),
-        )
-        add_triangle(
-            positions,
-            triangles,
-            ((base[k][0], base[k][1], z0), (base[j][0], base[j][1], z0), (base[i][0], base[i][1], z0)),
-        )
+        triangles.append((top_offset + i, top_offset + j, top_offset + k))
+        triangles.append((bottom_offset + k, bottom_offset + j, bottom_offset + i))
     if not sides:
         return
     for index in range(count):
         nxt = (index + 1) % count
-        ax, ay = base[index]
-        bx, by = base[nxt]
-        a0 = (ax, ay, z0)
-        b0 = (bx, by, z0)
-        b1 = (bx, by, zs[nxt])
-        a1 = (ax, ay, zs[index])
-        add_triangle(positions, triangles, (a0, b0, b1))
-        add_triangle(positions, triangles, (a0, b1, a1))
+        triangles.append((bottom_offset + index, bottom_offset + nxt, top_offset + nxt))
+        triangles.append((bottom_offset + index, top_offset + nxt, top_offset + index))
 
 
 def smooth_snapshot_to_mesh(
@@ -268,12 +279,15 @@ def smooth_snapshot_to_mesh(
     columns = snapshot.columns if kind is None else tuple(column for column in snapshot.columns if column.kind == kind)
     for column in columns:
         _add_smooth_column(positions, triangles, column, sides=sides)
+    vertices = np.asarray(positions, dtype=np.float32).reshape(-1, 3)
+    triangles_arr = np.asarray(triangles, dtype=np.int32).reshape(-1, 3)
     return RenderMesh(
         name=name,
-        vertices=np.asarray(positions, dtype=np.float32),
-        triangles=np.asarray(triangles, dtype=np.int32),
+        vertices=vertices,
+        triangles=triangles_arr,
         color=color,
         face_count=len(columns),
+        normals=vertex_normals(vertices, triangles_arr),
     )
 
 
@@ -600,4 +614,5 @@ __all__ = [
     "smooth_wireframe",
     "snapshot_to_mesh",
     "tool_to_mesh",
+    "vertex_normals",
 ]
