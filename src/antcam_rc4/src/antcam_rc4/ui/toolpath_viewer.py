@@ -60,6 +60,7 @@ Color = tuple[float, float, float, float]
 COLORS: dict[PlanKind, Color] = {
     PlanKind.ROUGHING: (0.72, 0.55, 0.95, 1.0),
     PlanKind.HOLE: (0.30, 0.80, 0.45, 1.0),
+    PlanKind.FINISHING: (0.95, 0.85, 0.30, 1.0),
     PlanKind.POCKET: (0.98, 0.62, 0.20, 1.0),
     PlanKind.CONTOUR: (0.35, 0.62, 0.98, 1.0),
 }

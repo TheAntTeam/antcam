@@ -30,10 +30,13 @@ import math
 from dataclasses import dataclass, replace
 from enum import StrEnum
 
+import numpy as np
+
 from antcam_rc4.calculators import calculate
 from antcam_rc4.calculators.models import MachineSpec, MaterialSpec, ToolSpec
 from antcam_rc4.calculators.presets import MACHINES, MATERIALS, OPERATIONS, TOOLS
 from antcam_rc4.features.models import FeatureKind, MachiningFeature
+from antcam_rc4.geometry.part_height import part_heights
 from antcam_rc4.geometry.section import cross_section
 from antcam_rc4.part import PartAnalysis
 from antcam_rc4.planner.material import MaterialState
@@ -52,6 +55,7 @@ class PlanKind(StrEnum):
 
     ROUGHING = "roughing"
     HOLE = "hole"
+    FINISHING = "finishing"
     POCKET = "pocket"
     CONTOUR = "contour"
 
@@ -173,6 +177,18 @@ ROUGHING_ALLOWANCE_MM = 0.5
 #: tolerance, so the probe never lands in another feature by accident.
 LEVEL_PROBE_MM = 1e-3
 
+#: Ball-nose cutter used for slanted and curved faces: Ø3.175, because the arms meet the boss with tight
+#: blends a Ø6 ball cannot reach without cusps.
+TARGET_SURFACE_TOOL = "ball_3_175_2f"
+
+#: Cusp height the surface finishing accepts. It is the tolerance that *generates* the raster step
+#: (scallop formula): 0,02 mm on Ø3.175 gives 0,50 mm of stepover and ~2.3 m of path on the flange.
+SURFACE_FINISHING_SCALLOP_MM = 0.02
+
+#: Grid the finishing engine reads the part on. Half a millimetre resolves the 0.5 mm stepover and keeps a
+#: 266 x 130 field (34 k columns) fast to rasterise and to drop-cut.
+SURFACE_FINISHING_RESOLUTION_MM = 0.5
+
 #: How far above the surface a drill stops its rapid. Same idea as the motion layer's safe gap: the last
 #: half millimetre is a feed, so the rapid never touches the material at speed.
 DRILL_SAFE_GAP_MM = 0.5
@@ -252,6 +268,19 @@ def plan_part(
             state.apply(operation.moves, operation.tool.to_profile())
             operations.append(operation)
 
+    operation = _plan_surface_finishing(
+        analysis,
+        stock=stock,
+        state=state,
+        material=material_context,
+        material_key=material_key,
+        machine_key=machine_key,
+        decisions=decisions,
+    )
+    if operation is not None:
+        state.apply(operation.moves, operation.tool.to_profile())
+        operations.append(operation)
+
     contour = _outer_contour(contours, decisions)
     if contour is not None:
         # A through profile needs a tool that reaches the bottom of the stock: the default small end mill
@@ -287,6 +316,71 @@ def plan_part(
 
 
 # ---------------------------------------------------------------------- strategies
+
+
+def _plan_surface_finishing(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds,
+    state: MaterialState,
+    material: MaterialContext,
+    material_key: str,
+    machine_key: str,
+    decisions: list[str],
+) -> Operation | None:
+    """Finish the slanted and curved faces with a ball-nose cutter.
+
+    The raster step comes from the accepted cusp height (scallop formula), so the number of passes is a
+    consequence of the tolerance, not a guess. Flat faces and walls are left alone: a ball would polish a
+    flat face and rub a wall, and both have their own pass.
+    """
+    from antcam_rc4.toolpath.surface_finishing import SurfaceFinishingSettings, finish_surface
+
+    tool_spec = TOOLS[TARGET_SURFACE_TOOL]
+    tool = _tool_choice(
+        tool_spec, MATERIALS[material_key], MACHINES[machine_key], "pocket", ToolAsset.from_tool_spec(tool_spec)
+    )
+    grid = part_heights(analysis.model, resolution_mm=SURFACE_FINISHING_RESOLUTION_MM)
+    heights = grid.heights
+    finite = heights[np.isfinite(heights)]
+    if finite.size == 0:
+        decisions.append("finishing: the part has no surface to finish, skipped")
+        return None
+    moves = finish_surface(
+        grid,
+        tool_radius_mm=float(tool_spec.diameter_mm) * 0.5,
+        settings=SurfaceFinishingSettings(
+            scallop_mm=SURFACE_FINISHING_SCALLOP_MM,
+            cut_feed_mm_min=tool.feed_mm_min,
+            plunge_feed_mm_min=tool.plunge_feed_mm_min,
+            clearance_mm=2.0,
+        ),
+        clearance_z=float(stock.top_z) + 2.0,
+        material_heights=state.heights_on(grid.x, grid.y),
+    )
+    if not moves:
+        decisions.append("finishing: no slanted surface to finish, skipped")
+        return None
+    span_mm = float(finite.max() - finite.min())
+    cut_length = sum(move.length_mm for move in moves if move.is_cutting)
+    decisions.append(
+        f"finishing: ball {TARGET_SURFACE_TOOL} (Ø{tool_spec.diameter_mm:g} mm), cusp "
+        f"{SURFACE_FINISHING_SCALLOP_MM:g} mm -> step "
+        f"{2.0 * math.sqrt(2.0 * tool_spec.diameter_mm * 0.5 * SURFACE_FINISHING_SCALLOP_MM):.2f} mm, "
+        f"{cut_length:.0f} mm of path over {span_mm:.1f} mm of relief"
+    )
+    return Operation(
+        kind=PlanKind.FINISHING,
+        feature_id="surface_finishing",
+        tool=tool,
+        depth_mm=span_mm,
+        moves=moves,
+        notes=(
+            f"ball {TARGET_SURFACE_TOOL}",
+            f"cusp {SURFACE_FINISHING_SCALLOP_MM:g} mm",
+            "removes the roughing allowance on the slanted faces",
+        ),
+    )
 
 
 def _roughing_levels(analysis: PartAnalysis, stock: StockBounds, stepdown_mm: float) -> tuple[float, ...]:

@@ -83,6 +83,19 @@ class MaterialState:
         """How much material sits above the stock floor in that column."""
         return max(0.0, self.height_at(x, y) - self._stock.bottom_z)
 
+    def heights_on(self, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+        """Material height sampled (nearest cell) at the grid produced by ``meshgrid(x, y)``.
+
+        Used by the finishing pass: a ball must stop its rapid above the material that is still there, not
+        only above the finished surface.
+        """
+        bx = np.asarray(self._backend.x, dtype=np.float64)
+        by = np.asarray(self._backend.y, dtype=np.float64)
+        z = np.asarray(self._backend.z, dtype=np.float64)
+        ix = np.clip(np.searchsorted(bx, x), 0, bx.size - 1)
+        iy = np.clip(np.searchsorted(by, y), 0, by.size - 1)
+        return z[np.ix_(iy, ix)]
+
     def z_map(self) -> np.ndarray:
         """Read-only view of the heightfield, row-major ``(ny, nx)``."""
         view = np.asarray(self._backend.z)

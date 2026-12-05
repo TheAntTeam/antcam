@@ -324,3 +324,30 @@ M2 material ──┘
 M1 e M2 sono indipendenti fra loro e non toccano il piano attuale: si possono chiudere e committare da sole.
 M3 è la prima milestone con effetto visibile (sgrossatura pianificata). M4 chiude il problema dei fori. M5
 introduce la scelta dell'ordine. M6 allinea il prodotto.
+
+---
+
+## M7 — Finitura delle superfici oblique (fatto, 2026-12-06)
+
+Tre nuovi pezzi, con la misura come criterio:
+
+1. **`geometry/part_height.py`** — quota del pezzo per colonna (Z-buffer della tassellazione, rasterizzato
+   per triangolo: costo proporzionale all'area coperta, non a celle × triangoli). 266 × 130 a 0,5 mm in
+   **165 ms**, pendenza locale inclusa (`slope`).
+2. **`toolpath/surface_finishing.py`** — motore di finitura a sfera:
+   - `scallop_stepover_mm(r, cusp)` inverte `h = r − sqrt(r² − (step/2)²)`: la cuspide **genera** il passo
+     (0,02 mm su Ø3.175 → **0,50 mm**);
+   - `drop_cutter(h, r)` dà la **punta** dell'utensile (convenzione dei `Move` in questo codice):
+     `max` sull'impronta di `h + sqrt(r² − d²) − r`, ignorando le celle senza superficie;
+   - `finish_surface` fa raster a zig-zag solo dove la pendenza è fra 0,02 e 8 (piatto → fresa piatta,
+     parete → profilo), con rapido di discesa che si ferma sopra il **materiale residuo** e avanzamento
+     fino alla superficie.
+3. **Planner** — `_plan_surface_finishing`: sfera **Ø3.175**, cuspide **0,02 mm**, 5 168 mosse,
+   **2 759 mm** di percorso, **2 502 mm³** rimossi, 0 collisioni, inserita fra fori e profilo.
+
+Risultato sulle facce oblique del flange (4 464 celle): **rest mediano 0,00 mm**, gouge oltre tolleranza
+**0**, rest oltre tolleranza **6** celle. Totale del piano: **146 322 mm³** su 148 172, 0 collisioni,
+12 operazioni.
+
+Restano da fare per chiudere la finitura: **pareti verticali** (fresa piatta, `finish_contour` a
+sovrametallo 0 per livello, che toglie lo 0,5 mm lasciato dalla sgrossatura) e i raccordi parete-fondo.
