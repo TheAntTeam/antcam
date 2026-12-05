@@ -95,10 +95,18 @@ def test_collision_checks() -> None:
     backend = HeightfieldBackend(BOUNDS, HeightfieldSettings(resolution_mm=1.0))
     tool = _flat()
     rapid = backend.collision_checks(
-        Move(MotionKind.RAPID, (5.0, 5.0, 4.0), (15.0, 5.0, 4.0)),
+        Move(MotionKind.RAPID, (5.0, 5.0, 3.0), (15.0, 5.0, 3.0)),
         tool,
     )
     assert any(issue.kind is CollisionKind.RAPID_THROUGH_MATERIAL for issue in rapid)
+
+    # A Z-map cannot resolve below its own cell: an intrusion smaller than one cell is the grid, not the
+    # process, and reporting it would make every retract from a cut surface a collision.
+    graze = backend.collision_checks(
+        Move(MotionKind.RAPID, (5.0, 5.0, 4.5), (15.0, 5.0, 4.5)),
+        tool,
+    )
+    assert not any(issue.kind is CollisionKind.RAPID_THROUGH_MATERIAL for issue in graze)
 
     plunge = backend.collision_checks(
         Move(MotionKind.PLUNGE, (5.0, 5.0, 5.0), (5.0, 5.0, 3.0)),

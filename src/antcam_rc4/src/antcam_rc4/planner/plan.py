@@ -183,7 +183,7 @@ def plan_part(
     *,
     stock: StockBounds | None = None,
     stock_allowance_mm: float = PROFILE_STOCK_ALLOWANCE_MM,
-    roughing: bool = False,
+    roughing: bool = True,
     tool_key: str = "flat_3_175_2f",
     material_key: str = "acrylic",
     machine_key: str = "hobby_500w",
@@ -208,7 +208,7 @@ def plan_part(
     # The stage is behind a switch until it meets its acceptance criteria (plan M3): it still lets the
     # cutter inside the islands (the boss), so the plan without it is the honest default.
     if not roughing:
-        decisions.append("roughing: not enabled (M3 in progress, see PLAN_STOCK_AWARE_PLANNER.md)")
+        decisions.append("roughing: disabled by the caller — the plan will cut into material the stock still has")
     for operation in (
         _plan_roughing(
             analysis,

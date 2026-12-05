@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 
 from antcam_rc4.part import analyze_part
-from antcam_rc4.planner import plan_part
+from antcam_rc4.planner import PlanKind, plan_part
 from antcam_rc4.planner.material import MaterialState
 
 DATA = Path(__file__).parent / "data" / "step"
@@ -36,8 +36,12 @@ def test_a_new_state_is_the_whole_stock(flange) -> None:
 
 def test_applying_an_operation_changes_the_state(flange) -> None:
     """A hole is not a plan detail: it is material that is no longer there."""
+
     _analysis, job = flange
-    bore = job.operations[0]
+    # The first operation is the roughing pass now: the bore is the deep hole through the boss.
+    bore = next(
+        operation for operation in job.operations if operation.kind is PlanKind.HOLE and operation.depth_mm > 10.0
+    )
     state = MaterialState(job.stock, resolution_mm=1.0)
     before = state.volume_above(job.stock.bottom_z)
     delta = state.apply(bore.moves, bore.tool.to_profile())

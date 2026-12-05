@@ -103,7 +103,7 @@ def test_grouping_by_work_and_by_tool(flange) -> None:
         assert sorted(covered) == list(range(len(job.operations)))
     # Drilling is one group, contouring another: that is how a machinist reads the job.
     kinds = {group.label.split(" · ")[0] for group in by_work}
-    assert kinds == {"hole", "contour"}
+    assert kinds == {"roughing", "hole", "contour"}
     assert len(by_tool) >= 1 and all("Ø" in group.label for group in by_tool)
 
 

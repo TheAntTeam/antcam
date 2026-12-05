@@ -26,8 +26,12 @@ def test_main_window_constructs(qt_app) -> None:  # noqa: ANN001
     try:
         assert "STEP" in window.windowTitle()
         assert window.centralWidget() is not None
-        assert window._tabs.count() == 2
-        assert window._tabs.tabText(1) == "Simulation"
+        assert window._tabs.count() == 3, "STEP, CAM, Simulation"
+        assert [window._tabs.tabText(index) for index in range(window._tabs.count())] == [
+            "STEP",
+            "CAM",
+            "Simulation",
+        ]
     finally:
         window.close()
 

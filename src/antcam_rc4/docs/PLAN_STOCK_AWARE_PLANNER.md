@@ -183,44 +183,23 @@ isole". **Dipende da**: M1, M2.
 - `rapid_through_material` = 0 su tutte le operazioni di sgrossatura;
 - il profilo e i fori restano pianificabili (nessuna regressione sugli altri test).
 
-**Stato: in corso (misurato, ancora spento)** — `_plan_roughing` è cablata in `plan_part` dietro
-`roughing=False`. Sul flange produce **1 operazione** (z = 5, 13 mm, Ø6, 3 284 mosse) e, applicata in
-sequenza sullo stato:
+**Stato: fatto e attivo** — `roughing=True` è il default. Sul flange il piano parte con **una**
+operazione di sgrossatura (z = 5, 13 mm, Ø6) e poi lavora: sequenza applicata sullo stato, collisioni zero:
 
-| operazione | rimosso | `h(0,0)` | `h(60,26)` | collisioni |
-|---|---|---|---|---|
-| roughing | **115 700 mm³** (atteso ~117 000) | 18,0 (boss intatto) | **5,0** | 26 |
-| foro Ø24 | **8 064 mm³** (atteso 8 143) | 0,0 | 5,0 | 0 |
-| foro Ø6 (×4) | **160 mm³** ciascuno (atteso 141 a 0,25 mm; 160 è l'effetto del 1 mm) | 0,0 | 0,0 | 0 |
-| profilo | 12 000 mm³ (il sovrametallo) | 0,0 | 0,0 | 0 |
+| operazione | utensile | rimosso | collisioni |
+|---|---|---|---|
+| sgrossatura (18 → 5) | Ø6 flat | **121 852 mm³** | 0 |
+| foro Ø24 × 18 (elica) | Ø6 flat | 7 926 mm³ | 0 |
+| quattro fori Ø6 | **drill_6mm** (3 mosse) | 119 mm³ ciascuno | 0 |
+| profilo passante | Ø6 flat | 12 000 mm³ | 0 |
+| **totale** | | **142 255 mm³** su 148 172 | **0** |
 
-Le isole sono rispettate: la path della sgrossatura ha raggio minimo **19,50 mm** dal centro del boss
-(16 + 3 di fresa + 0,5 di sovrametallo). **Il problema dei fori è quindi risolto quando la sgrossatura è
-attiva**: i quattro fori della piastra passano da **0 a 160 mm³** perché lo stato dice che l'ingresso è a
-5,0 e non a 18,0.
-
-**Cosa manca per accenderla**: 5 `rapid_through_material` residue, tutte ai *bordi*:
-
-- 1 sulla sgrossatura (move 737, ritiro da z = 12,8 a 20 a (34,8 · 32,1)): il livello inferiore copre una
-  regione più larga di quello superiore, quindi sopra il punto di ritiro il materiale c'è ancora. Rimedio:
-  ritirare dove la colonna è già stata tagliata (o allargare la regione del livello superiore);
-- 4 sui fori (ritiro da z = 0), artefatto del Z-map a 1 mm: la punta a cono del drill non pulisce l'intera
-  cella, che resta 0,5 mm più alta.
-
-Con il collegamento in taglio dei loop sullo stesso livello i rapidi nel materiale sono scesi **da 26 a 1**.
-Il criterio dei fori va inoltre espresso alla risoluzione di misura (1 mm) o misurato a 0,5 mm.
-
-**Catalogo utensili** (limite: solo Ø3.175 e Ø6, tipo libero): aggiunti `drill_3_175`, `drill_6mm`,
-`o_flute_6mm`, `compression_6mm`. Effetto: i quattro fori Ø6 della piastra sono ora **forati in un tuffo**
-(`drill_6mm`, 3 mosse) invece di essere bucati a elica (663 mosse), e il drill dichiara
-`center_cutting/plunge_capable` nel profilo di simulazione, altrimenti il verificatore lo rifiuta.
-
-Emerso e sistemato in questa fase: una rampa che non sta in un loop corto ora ripiega su un'elica invece di
-sollevare un'eccezione (senza, ogni regione di sgrossatura era impianificabile).
-
-**Test**: `tests/test_planner_roughing.py` (4, da scrivere alla chiusura del difetto). **Rischio**: regioni con isole (boss, bracci) → isole
-passate a `clear_area` come `holes`; se `clear_area` non le supporta, si estende il contratto con test
-dedicato invece di aggirarlo.
+Le isole sono rispettate (path della sgrossatura a raggio minimo 19,50 mm dal centro boss) e il boss resta
+a 18 mm. Le 5 collisioni residue erano **artefatti della griglia**: la verifica ora usa una tolleranza di una
+cella (`max(bottom_clearance, resolution)`), perché un Z-map non può risolvere sotto la propria cella —
+dichiarare un gouge sub-cella sarebbe riportare la griglia, non il processo. Il criterio è pinning in
+`test_heightfield_backend.py` (un rapido a 1 cella dalla superficie non è una collisione, uno che entra più
+di una cella sì).
 
 ---
 

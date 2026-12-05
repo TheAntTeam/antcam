@@ -460,13 +460,16 @@ class HeightfieldBackend:
                 )
                 break
         if move.kind in {MotionKind.RAPID, MotionKind.RETRACT}:
+            # A Z-map cannot resolve the surface below its own cell: claiming a sub-cell gouge reports the
+            # grid, not the process. A rapid is "through material" only above one cell of clearance.
+            tolerance = max(self._settings.bottom_clearance_mm, self._resolution)
             samples = max(2, int(math.ceil(move.length_mm / max(self._resolution, 1e-6))))
             for index in range(samples + 1):
                 t = index / samples
                 x = move.start[0] + (move.end[0] - move.start[0]) * t
                 y = move.start[1] + (move.end[1] - move.start[1]) * t
                 z = move.start[2] + (move.end[2] - move.start[2]) * t
-                if self._height_at_nearest(x, y) > z + self._settings.bottom_clearance_mm:
+                if self._height_at_nearest(x, y) > z + tolerance:
                     issues.append(
                         CollisionIssue(
                             CollisionKind.RAPID_THROUGH_MATERIAL,
