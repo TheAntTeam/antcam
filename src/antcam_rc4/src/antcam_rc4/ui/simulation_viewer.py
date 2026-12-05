@@ -769,7 +769,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo", choices=[job.key for job in demo_jobs()], default="pocket")
     parser.add_argument("--tool-diameter", type=float, default=None, help="flat tool diameter (pocket demo)")
     parser.add_argument("--base-cell", type=float, default=10.0)
-    parser.add_argument("--min-cell", type=float, default=0.25)
+    parser.add_argument("--min-cell", type=float, default=0.15)
     parser.add_argument("--stepover", type=float, default=2.0)
     parser.add_argument("--floor", type=float, default=6.0)
     parser.add_argument("--wireframe", action="store_true", help="show the simulation mesh wireframe")
