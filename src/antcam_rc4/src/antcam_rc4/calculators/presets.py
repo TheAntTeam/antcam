@@ -203,6 +203,27 @@ TOOLS: dict[str, ToolSpec] = {
         stickout_mm=20.0,
         notes="Roughing when the machine allows it.",
     ),
+    # Long-reach variants of the two diameters the shop actually owns: same cutters, longer stickout, so a
+    # hole deeper than the standard stickout is machined instead of skipped (and the holder stays clear of
+    # the part). Rigidity is worse, so nothing picks them unless the depth needs them.
+    "flat_3_175_2f_long": ToolSpec(
+        id="flat_3_175_2f_long",
+        name="3.175 mm flat end mill, long reach (2 flutes)",
+        kind="flat",
+        diameter_mm=3.175,
+        flutes=2,
+        stickout_mm=22.0,
+        notes="Same Ø3.175 cutter with a longer stickout: reaches 22 mm, used only when depth demands it.",
+    ),
+    "flat_6mm_2f_long": ToolSpec(
+        id="flat_6mm_2f_long",
+        name="6 mm flat end mill, long reach (2 flutes)",
+        kind="flat",
+        diameter_mm=6.0,
+        flutes=2,
+        stickout_mm=28.0,
+        notes="6 mm cutter with a long stickout: through holes and deep pockets up to 28 mm.",
+    ),
     "ball_3_175_2f": ToolSpec(
         id="ball_3_175_2f",
         name="3.175 mm ball nose (2 flutes)",

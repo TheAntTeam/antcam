@@ -1,0 +1,668 @@
+"""Planner v0: recognised features -> operations with real moves (plan step 5.2).
+
+The walking skeleton of fase 5: a part that the kernel imported and `features/` recognised becomes a
+`Job` — a list of operations, each with the tool the catalogue says is usable, the feeds the calculator
+computed, and the `Move` sequence the simulator verifies. No AI, no heuristics hidden in the geometry:
+every decision is a line in `Job.decisions` with its reason.
+
+Strategies in v0 — deliberately few, all built from primitives that already existed:
+
+* **hole** -> helical milling: `clear_area` on the hole's circle, so an end mill that cannot plunge
+  enters with a helix and the wall is finished by the same loop;
+* **pocket** -> `clear_area` on its boundary (holes inside become islands);
+* **contour** -> `finishing` on the outer profile, through the stock.
+
+Three things v0 refuses to invent, and records instead:
+
+* features it has no strategy for (`face_planar`, `boss`, `chamfer`, ...): skipped with the reason;
+* duplicate features (the recognizer reports the same outer contour on the top and the bottom face):
+  merged once, with the reason;
+* a feature the chosen tool cannot machine (hole smaller than the tool, pocket that vanishes after the
+  radius offset): skipped, and `clear_area` already says why.
+
+The feeds come from `calculators.calculate` with presets: this module never invents a number.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import math
+from dataclasses import dataclass, replace
+from enum import StrEnum
+
+from antcam_rc4.calculators import calculate
+from antcam_rc4.calculators.models import MachineSpec, MaterialSpec, ToolSpec
+from antcam_rc4.calculators.presets import MACHINES, MATERIALS, OPERATIONS, TOOLS
+from antcam_rc4.features.models import FeatureKind, MachiningFeature
+from antcam_rc4.part import PartAnalysis
+from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
+from antcam_rc4.simulation.profiles import RevolvedToolProfile
+from antcam_rc4.toolpath.area_clearing import ClearingSettings, clear_area
+from antcam_rc4.toolpath.capabilities import MaterialContext, ToolAsset
+from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
+from antcam_rc4.toolpath.motion import MotionSettings, clearing_moves, finishing_moves
+
+__all__ = ["Job", "Operation", "PlanKind", "ToolChoice", "plan_part"]
+
+
+class PlanKind(StrEnum):
+    """What an operation does to the material."""
+
+    HOLE = "hole"
+    POCKET = "pocket"
+    CONTOUR = "contour"
+
+
+@dataclass(frozen=True, slots=True)
+class ToolChoice:
+    """The tool an operation uses, with the parameters the calculator produced for it."""
+
+    tool_id: str
+    kind: str
+    diameter_mm: float
+    rpm: float
+    feed_mm_min: float
+    plunge_feed_mm_min: float
+    source: str = "calculators.calculate"
+
+    def to_profile(self) -> RevolvedToolProfile:
+        """The simulation contract's tool: the plan and the simulator must not describe it differently."""
+        spec = TOOLS[self.tool_id]
+        kind = {"o_flute": "flat", "compression": "flat"}.get(self.kind, self.kind)
+        return RevolvedToolProfile(
+            kind,
+            float(self.diameter_mm),
+            corner_radius_mm=float(getattr(spec, "corner_radius_mm", 0.0) or 0.0),
+            v_angle_deg=getattr(spec, "v_angle_deg", None),
+            tip_diameter_mm=float(getattr(spec, "tip_diameter_mm", 0.0) or 0.0),
+            flute_length_mm=float(spec.stickout_mm) if spec.stickout_mm else None,
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "tool_id": self.tool_id,
+            "kind": self.kind,
+            "diameter_mm": round(self.diameter_mm, 6),
+            "rpm": round(self.rpm, 3),
+            "feed_mm_min": round(self.feed_mm_min, 3),
+            "plunge_feed_mm_min": round(self.plunge_feed_mm_min, 3),
+            "source": self.source,
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Operation:
+    """One machining operation: the feature it answers, the tool, and the moves it produces."""
+
+    kind: PlanKind
+    feature_id: str
+    tool: ToolChoice
+    depth_mm: float
+    moves: tuple[Move, ...]
+    notes: tuple[str, ...] = ()
+
+    @property
+    def length_mm(self) -> float:
+        return sum(math.dist(move.start, move.end) for move in self.moves if move.is_cutting)
+
+    def to_dict(self) -> dict:
+        return {
+            "kind": self.kind.value,
+            "feature_id": self.feature_id,
+            "tool": self.tool.to_dict(),
+            "depth_mm": round(self.depth_mm, 6),
+            "moves": len(self.moves),
+            "cut_length_mm": round(self.length_mm, 3),
+            "notes": list(self.notes),
+        }
+
+
+@dataclass(frozen=True, slots=True)
+class Job:
+    """The plan of one part: deterministic, serialisable, and verifiable by simulation."""
+
+    part: str
+    stock: StockBounds
+    operations: tuple[Operation, ...]
+    decisions: tuple[str, ...] = ()
+
+    @property
+    def moves(self) -> tuple[Move, ...]:
+        return tuple(move for operation in self.operations for move in operation.moves)
+
+    def to_dict(self) -> dict:
+        return {
+            "part": self.part,
+            "stock": {
+                "min_x": self.stock.min_x,
+                "min_y": self.stock.min_y,
+                "max_x": self.stock.max_x,
+                "max_y": self.stock.max_y,
+                "top_z": self.stock.top_z,
+                "bottom_z": self.stock.bottom_z,
+            },
+            "operations": [operation.to_dict() for operation in self.operations],
+            "decisions": list(self.decisions),
+        }
+
+    def fingerprint(self) -> str:
+        digest = hashlib.sha256()
+        digest.update(repr(self.to_dict()).encode("utf-8"))
+        return digest.hexdigest()
+
+
+#: Stock allowance on X and Y, in mm. It is *not* a tuning knob: an outside profile puts the cutter's
+#: centre one radius beyond the part silhouette, so the footprint spans two radii past it. The catalogue's
+#: profiling mill is Ø6 mm, hence 2 × 3 mm — below this the cutter hangs outside the stock and the profile
+#: has nothing to cut.
+PROFILE_STOCK_ALLOWANCE_MM = 6.0
+
+
+def plan_part(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds | None = None,
+    stock_allowance_mm: float = PROFILE_STOCK_ALLOWANCE_MM,
+    tool_key: str = "flat_3_175_2f",
+    material_key: str = "acrylic",
+    machine_key: str = "hobby_500w",
+    part_name: str = "part",
+) -> Job:
+    """Plan the features of ``analysis`` into a `Job` (deterministic order, decisions logged)."""
+    tool_spec = TOOLS[tool_key]
+    material_spec = MATERIALS[material_key]
+    machine_spec = MACHINES[machine_key]
+    tool_asset = ToolAsset.from_tool_spec(tool_spec)
+    material_context = MaterialContext.from_material_spec(material_spec)
+    stock = stock or _stock_from_analysis(analysis, stock_allowance_mm)
+    tool = _tool_choice(tool_spec, material_spec, machine_spec, "pocket", tool_asset)
+
+    decisions: list[str] = [
+        f"stock: bbox del pezzo + {stock_allowance_mm:g} mm su X/Y (due raggi della fresa da profilo)"
+    ]
+    operations: list[Operation] = []
+    contours: list[MachiningFeature] = []
+    for feature in _features_in_order(analysis):
+        if feature.kind is FeatureKind.CONTOUR:
+            contours.append(feature)
+            continue
+        if feature.kind is FeatureKind.HOLE:
+            operation = _plan_hole(
+                feature,
+                stock=stock,
+                tool=tool,
+                tool_asset=tool_asset,
+                material=material_context,
+                material_key=material_key,
+                machine_key=machine_key,
+                decisions=decisions,
+            )
+        elif feature.kind is FeatureKind.POCKET:
+            operation = _plan_pocket(
+                feature, stock=stock, tool=tool, tool_asset=tool_asset, material=material_context, decisions=decisions
+            )
+        else:
+            decisions.append(f"{feature.kind.value} {feature.id}: no strategy in planner v0, skipped")
+            continue
+        if operation is not None:
+            operations.append(operation)
+
+    contour = _outer_contour(contours, decisions)
+    if contour is not None:
+        # A through profile needs a tool that reaches the bottom of the stock: the default small end mill
+        # usually cannot, so the contour picks its own.
+        through = float(stock.top_z - stock.bottom_z)
+        contour_key, contour_tool, contour_asset, reaches = _tool_for_depth(
+            through, material_key=material_key, machine_key=machine_key
+        )
+        if not reaches:
+            decisions.append(f"contour {contour.id}: no catalogue tool reaches {through:.1f} mm, skipped")
+        else:
+            decisions.append(f"contour {contour.id}: tool {contour_key} (stickout reaches {through:.1f} mm)")
+            operation = _plan_contour(
+                contour,
+                stock=stock,
+                tool=contour_tool,
+                tool_asset=contour_asset,
+                material=material_context,
+                decisions=decisions,
+            )
+            if operation is not None:
+                operations.append(operation)
+    # Every operation whose cut starts below the stock top leaves residual material above itself: v0 has no
+    # facing/roughing, so the plan says it out loud instead of pretending the path is machineable.
+    for operation in operations:
+        cut_top = max((move.end[2] for move in operation.moves if move.is_cutting), default=None)
+        if cut_top is not None and cut_top < stock.top_z - 1e-6:
+            decisions.append(
+                f"{operation.kind.value} {operation.feature_id}: cuts from z={cut_top:.2f}, under the stock top "
+                f"{stock.top_z:.2f} — facing above it is not planned in v0 (the simulator flags the rapids)"
+            )
+    return Job(part=part_name, stock=stock, operations=tuple(operations), decisions=tuple(decisions))
+
+
+# ---------------------------------------------------------------------- strategies
+
+
+def _plan_hole(
+    feature: MachiningFeature,
+    *,
+    stock: StockBounds,
+    tool: ToolChoice,
+    tool_asset: ToolAsset,
+    material: MaterialContext,
+    material_key: str,
+    machine_key: str,
+    decisions: list[str],
+) -> Operation | None:
+    radius = feature.opening_radius_mm
+    if radius is None:
+        decisions.append(f"hole {feature.id}: no opening radius, skipped")
+        return None
+    if feature.axis is not None and abs(abs(feature.axis[2]) - 1.0) > 1e-6:
+        decisions.append(f"hole {feature.id}: axis {feature.axis} is not Z, skipped (3-axis only)")
+        return None
+    diameter = 2.0 * radius
+    depth = _depth(feature, stock)
+    chosen = _tool_for_hole(diameter, depth, material_key=material_key, machine_key=machine_key)
+    if chosen is None:
+        limit = HOLE_TOOL_DIAMETER_RATIO * diameter
+        decisions.append(
+            f"hole {feature.id}: no catalogue cutter is both ≤{HOLE_TOOL_DIAMETER_RATIO:.0%} of "
+            f"Ø{diameter:.2f} mm (≤Ø{limit:.2f} mm) and long enough for {depth:.1f} mm, skipped"
+        )
+        return None
+    hole_key, tool, tool_asset = chosen
+    decisions.append(
+        f"hole {feature.id}: Ø{diameter:.2f} mm × {depth:.1f} mm with {hole_key} "
+        f"(Ø{tool.diameter_mm:g} mm, stickout {TOOLS[hole_key].stickout_mm:g} mm)"
+    )
+    centre = ((feature.bbox_min[0] + feature.bbox_max[0]) * 0.5, (feature.bbox_min[1] + feature.bbox_max[1]) * 0.5)
+    drill = _matching_drill(diameter)
+    if drill is not None:
+        drill_tool = _tool_choice(TOOLS[drill], MATERIALS[material_key], MACHINES[machine_key], "pocket", tool_asset)
+        decisions.append(f"hole {feature.id}: drilled with Ø{TOOLS[drill].diameter_mm:g} mm ({drill})")
+        return Operation(
+            kind=PlanKind.HOLE,
+            feature_id=feature.id,
+            tool=drill_tool,
+            depth_mm=depth,
+            moves=_drill_moves(centre, depth=depth, top_z=float(feature.bbox_max[2]), stock=stock, tool=drill_tool),
+            notes=(f"drill {drill}",),
+        )
+    # The catalogue does not carry a `helix_capable` flag for end mills, but boring a hole with a helix
+    # is what they do: the override is stated once, here, and kept in the notes.
+    tool_asset = replace(tool_asset, helix_capable=True)
+    circle = _circle(centre[0], centre[1], radius)
+    result = clear_area(
+        tool_asset,
+        material,
+        circle,
+        settings=ClearingSettings(
+            depth_mm=depth,
+            stepdown_mm=0.5 * tool.diameter_mm,
+            stepover_mm=0.4 * tool.diameter_mm,
+            # The hole is a closed pocket of radius `radius`: the helix path radius is what the entry
+            # decision needs, and the circumference is the room a ramp would have.
+            helix_pocket_radius_mm=radius,
+            available_ramp_length_mm=math.pi * diameter,
+            closed_pocket=True,
+            feature_kind="hole",
+        ),
+    )
+    if not result.allowed:
+        decisions.append(f"hole {feature.id}: {result.warnings or result.entry.blocked_reasons or 'no loops'}")
+        return None
+    # The hole's own top face, not the stock top: a hole in a plate under a boss starts at the plate.
+    # The helix radius comes from the room the hole leaves around the cutter: orbiting at half the tool
+    # diameter would push the flute past the hole wall (a Ø6 cutter in a Ø6 hole would cut Ø12).
+    helix_radius = max(0.0, radius - 0.5 * tool.diameter_mm)
+    settings = _motion_settings(tool, stock, top_z=float(feature.bbox_max[2]), helix_radius_mm=helix_radius)
+    notes = (f"helical milling of Ø{diameter:.2f} mm", "capability override: helix_capable")
+    decisions.append(f"hole {feature.id}: helical milling Ø{diameter:.2f} mm, depth {depth:.2f} mm")
+    return Operation(
+        kind=PlanKind.HOLE,
+        feature_id=feature.id,
+        tool=tool,
+        depth_mm=depth,
+        moves=clearing_moves(result, depth_mm=depth, settings=settings),
+        notes=notes,
+    )
+
+
+def _plan_pocket(
+    feature: MachiningFeature,
+    *,
+    stock: StockBounds,
+    tool: ToolChoice,
+    tool_asset: ToolAsset,
+    material: MaterialContext,
+    decisions: list[str],
+) -> Operation | None:
+    polygon, source = _polygon(feature, decisions)
+    if polygon is None:
+        return None
+    depth = _depth(feature, stock)
+    result = clear_area(
+        tool_asset,
+        material,
+        polygon,
+        settings=ClearingSettings(
+            depth_mm=depth,
+            stepdown_mm=0.5 * tool.diameter_mm,
+            stepover_mm=0.4 * tool.diameter_mm,
+            # The entry decision needs the room a ramp would have and the radius a helix would use:
+            # both come from the geometry the recogniser gave us, not from a guess.
+            available_ramp_length_mm=min(_perimeter_mm(polygon), 4.0 * depth + tool.diameter_mm),
+            helix_pocket_radius_mm=_equivalent_radius_mm(polygon),
+            closed_pocket=not feature.open,
+            feature_kind="pocket",
+        ),
+    )
+    if not result.allowed:
+        decisions.append(f"pocket {feature.id}: {result.warnings or result.entry.blocked_reasons or 'no loops'}")
+        return None
+    decisions.append(f"pocket {feature.id}: clear_area on {source} ({len(result.loops)} loops), depth {depth:.2f} mm")
+    return Operation(
+        kind=PlanKind.POCKET,
+        feature_id=feature.id,
+        tool=tool,
+        depth_mm=depth,
+        moves=clearing_moves(
+            result, depth_mm=depth, settings=_motion_settings(tool, stock, top_z=float(feature.bbox_max[2]))
+        ),
+        notes=(f"boundary from {source}",),
+    )
+
+
+def _plan_contour(
+    feature: MachiningFeature,
+    *,
+    stock: StockBounds,
+    tool: ToolChoice,
+    tool_asset: ToolAsset,
+    material: MaterialContext,
+    decisions: list[str],
+) -> Operation | None:
+    polygon, source = _polygon(feature, decisions)
+    if polygon is None:
+        return None
+    depth = stock.top_z - stock.bottom_z
+    result = finish_contour(
+        tool_asset,
+        material,
+        polygon,
+        settings=FinishingSettings(
+            depth_mm=depth,
+            # Half a diameter per pass, like the clearing strategy: one 18 mm pass asks the entry ramp to
+            # descend the whole stock in one turn, and the simulator (correctly) shows it as a staircase.
+            stepdown_mm=0.5 * tool.diameter_mm,
+            stepover_mm=0.4 * tool.diameter_mm,
+            available_ramp_length_mm=_perimeter_mm(polygon),
+            closed_pocket=False,
+            feature_kind="profile",
+            # A through contour goes around the part: the tool's centre is offset outward by its radius,
+            # so the cut lands on the silhouette instead of inside the part.
+            outside_profile=True,
+        ),
+    )
+    if not result.allowed:
+        decisions.append(f"contour {feature.id}: {result.warnings or result.entry.blocked_reasons or 'no loops'}")
+        return None
+    decisions.append(
+        f"contour {feature.id}: profile on {source}, through {depth:.2f} mm, "
+        f"path offset outward by Ø{tool.diameter_mm:g}/2 mm"
+    )
+    return Operation(
+        kind=PlanKind.CONTOUR,
+        feature_id=feature.id,
+        tool=tool,
+        depth_mm=depth,
+        # A through profile cuts the whole silhouette: it starts at the stock top, not at the feature's face.
+        moves=finishing_moves(result, depth_mm=depth, settings=_motion_settings(tool, stock)),
+        notes=(f"profile from {source}",),
+    )
+
+
+# ---------------------------------------------------------------------- helpers
+
+
+def _tool_choice(
+    tool_spec: ToolSpec,
+    material_spec: MaterialSpec,
+    machine_spec: MachineSpec,
+    operation_key: str,
+    tool_asset: ToolAsset,
+) -> ToolChoice:
+    cut = calculate(tool_spec, material_spec, machine_spec, OPERATIONS[operation_key])
+    # A plunge is slower than a lateral cut by the same rule the calculator uses for the flute: 30 % of
+    # the feed, written here because no preset carries a plunge feed yet.
+    plunge = 0.3 * cut.feed_mm_min
+    del tool_asset
+    return ToolChoice(
+        tool_id=tool_spec.id,
+        kind=tool_spec.kind,
+        diameter_mm=float(tool_spec.diameter_mm),
+        rpm=float(cut.rpm),
+        feed_mm_min=float(cut.feed_mm_min),
+        plunge_feed_mm_min=plunge,
+    )
+
+
+def _tool_for_depth(depth_mm: float, *, material_key: str, machine_key: str) -> tuple[str, ToolChoice, ToolAsset, bool]:
+    """Smallest end mill whose stickout reaches ``depth_mm``.
+
+    Rigidity first (the shortest stickout that reaches), then the smallest diameter that still cuts. When
+    nothing is long enough the deepest one is returned with ``False``: the caller records why the
+    operation is skipped instead of cutting with a tool that cannot reach.
+    """
+    material_spec = MATERIALS[material_key]
+    machine_spec = MACHINES[machine_key]
+    candidates = [
+        (float(spec.stickout_mm or 0.0), float(spec.diameter_mm), key)
+        for key, spec in TOOLS.items()
+        if spec.kind in {"flat", "o_flute"} and spec.stickout_mm is not None
+    ]
+    long_enough = [item for item in candidates if item[0] + 1e-9 >= depth_mm]
+    if not long_enough:
+        key = max(candidates, key=lambda item: item[0])[2]
+        asset = ToolAsset.from_tool_spec(TOOLS[key])
+        return key, _tool_choice(TOOLS[key], material_spec, machine_spec, "profile", asset), asset, False
+    key = min(long_enough, key=lambda item: (item[0], item[1]))[2]
+    asset = ToolAsset.from_tool_spec(TOOLS[key])
+    return key, _tool_choice(TOOLS[key], material_spec, machine_spec, "profile", asset), asset, True
+
+
+#: A helical bore needs room for the helix: the cutter must be narrower than the hole, with the standard
+#: 70 % rule (a tool as wide as the hole cannot orbit inside it and over-cuts the wall).
+HOLE_TOOL_DIAMETER_RATIO = 0.7
+
+
+def _tool_for_hole(
+    diameter_mm: float, depth_mm: float, *, material_key: str, machine_key: str
+) -> tuple[str, ToolChoice, ToolAsset] | None:
+    """Largest catalogue cutter that fits inside the hole and reaches its floor.
+
+    The 70 % limit leaves room for the helix; among the cutters that respect it the widest is the stiffest
+    (fewer orbits for the same hole), and among equals the shortest stickout wins: the long-reach variants
+    exist for deep holes and are not used when a standard one is enough.
+    """
+    material_spec = MATERIALS[material_key]
+    machine_spec = MACHINES[machine_key]
+    limit = HOLE_TOOL_DIAMETER_RATIO * diameter_mm
+    candidates = [
+        (float(spec.diameter_mm), float(spec.stickout_mm or 0.0), key)
+        for key, spec in TOOLS.items()
+        if spec.kind in {"flat", "o_flute"} and spec.stickout_mm is not None
+    ]
+    fitting = [item for item in candidates if item[0] <= limit + 1e-9 and item[1] + 1e-9 >= depth_mm]
+    if not fitting:
+        return None
+    _diameter, _stickout, key = min(fitting, key=lambda item: (-item[0], item[1], item[2]))
+    spec = TOOLS[key]
+    asset = ToolAsset.from_tool_spec(spec)
+    return key, _tool_choice(spec, material_spec, machine_spec, "pocket", asset), asset
+
+
+def _matching_drill(diameter_mm: float) -> str | None:
+    """Catalogue drill whose diameter matches the hole (0,1 mm), or ``None``."""
+    for key, spec in TOOLS.items():
+        if spec.kind == "drill" and abs(float(spec.diameter_mm) - diameter_mm) <= 0.1:
+            return key
+    return None
+
+
+def _drill_moves(
+    centre: tuple[float, float], *, depth: float, top_z: float, stock: StockBounds, tool: ToolChoice
+) -> tuple[Move, ...]:
+    """Rapid above the stock, down to the hole's own face, plunge to the depth, retract."""
+    clearance_z = stock.top_z + 2.0
+    start = (centre[0], centre[1], clearance_z)
+    top = (centre[0], centre[1], top_z)
+    floor = (centre[0], centre[1], top_z - depth)
+    return (
+        Move(MotionKind.RAPID, start, top, tool.feed_mm_min),
+        Move(MotionKind.PLUNGE, top, floor, tool.plunge_feed_mm_min),
+        Move(MotionKind.RAPID, floor, start, tool.feed_mm_min),
+    )
+
+
+def _motion_settings(
+    tool: ToolChoice,
+    stock: StockBounds,
+    *,
+    top_z: float | None = None,
+    helix_radius_mm: float | None = None,
+) -> MotionSettings:
+    """Motion settings for one operation.
+
+    ``top_z`` is where the cut starts: the stock top for anything that cuts the whole envelope, the
+    feature's own face for holes and pockets that sit below it. The rapid plane stays at the stock level
+    in both cases, so a link never travels through the part.
+    """
+    return MotionSettings(
+        top_z=stock.top_z if top_z is None else float(top_z),
+        clearance_z_mm=stock.top_z + 2.0,
+        cut_feed_mm_min=tool.feed_mm_min,
+        plunge_feed_mm_min=tool.plunge_feed_mm_min,
+        # Default: one tool radius, which is the room a pocket usually leaves. A bore passes the radius the
+        # hole actually allows.
+        helix_radius_mm=0.5 * tool.diameter_mm if helix_radius_mm is None else helix_radius_mm,
+        ramp_angle_deg=10.0,
+    )
+
+
+def _equivalent_radius_mm(polygon: list[tuple[float, float]]) -> float:
+    """Radius of the circle with the same area: what the entry decision needs to size a helix."""
+    return math.sqrt(max(_area_mm2(polygon), 0.0) / math.pi)
+
+
+def _perimeter_mm(polygon: list[tuple[float, float]]) -> float:
+    closed = [*polygon, polygon[0]]
+    return sum(math.dist(closed[index], closed[index + 1]) for index in range(len(polygon)))
+
+
+def _area_mm2(polygon: list[tuple[float, float]]) -> float:
+    total = 0.0
+    for index in range(len(polygon)):
+        x0, y0 = polygon[index]
+        x1, y1 = polygon[(index + 1) % len(polygon)]
+        total += x0 * y1 - x1 * y0
+    return abs(total) * 0.5
+
+
+def _depth(feature: MachiningFeature, stock: StockBounds) -> float:
+    """How deep the cut is, in the feature's frame: its own z span is the source, not the stock height."""
+    if feature.depth_mm is not None and feature.depth_mm > 0.0:
+        return float(feature.depth_mm)
+    span = abs(feature.bbox_max[2] - feature.bbox_min[2])
+    if span > 0.0:
+        return float(span)
+    return float(stock.top_z - stock.bottom_z)
+
+
+def _polygon(feature: MachiningFeature, decisions: list[str]) -> tuple[list[tuple[float, float]], str]:
+    points: list[tuple[float, float]] = []
+    for segment in feature.contour_segments:
+        for point in segment.points:
+            xy = (float(point[0]), float(point[1]))
+            if not points or math.dist(points[-1], xy) > 1e-9:
+                points.append(xy)
+    if len(points) >= 3 and math.dist(points[0], points[-1]) <= 1e-6:
+        points = points[:-1]
+    if len(points) >= 3:
+        return points, "contour"
+    # Last resort: the bounding box, said out loud — a pocket without a boundary polygon is a hint that
+    # the recogniser did not see the walls, and the plan must not pretend otherwise.
+    box = [
+        (feature.bbox_min[0], feature.bbox_min[1]),
+        (feature.bbox_max[0], feature.bbox_min[1]),
+        (feature.bbox_max[0], feature.bbox_max[1]),
+        (feature.bbox_min[0], feature.bbox_max[1]),
+    ]
+    decisions.append(f"{feature.kind.value} {feature.id}: no boundary polygon, using its bounding box")
+    return box, "bounding box"
+
+
+def _outer_contour(contours: list[MachiningFeature], decisions: list[str]) -> MachiningFeature | None:
+    """The outer profile: the contour with the largest area, de-duplicated by its bounding box."""
+    if not contours:
+        return None
+    unique: list[MachiningFeature] = []
+    for feature in contours:
+        # The profile is a 2.5D shape: the same outline seen from the top and from the bottom face is one
+        # contour, even though the bounding boxes differ in Z.
+        key = (
+            round(feature.bbox_min[0], 3),
+            round(feature.bbox_min[1], 3),
+            round(feature.bbox_max[0], 3),
+            round(feature.bbox_max[1], 3),
+        )
+        if any(
+            key
+            == (
+                round(other.bbox_min[0], 3),
+                round(other.bbox_min[1], 3),
+                round(other.bbox_max[0], 3),
+                round(other.bbox_max[1], 3),
+            )
+            for other in unique
+        ):
+            decisions.append(f"contour {feature.id}: duplicate of a contour already planned, merged")
+            continue
+        unique.append(feature)
+    best = max(unique, key=lambda feature: (feature.area_mm2 or 0.0, feature.id))
+    skipped = [feature.id for feature in unique if feature is not best]
+    if skipped:
+        decisions.append(f"contours {', '.join(skipped)}: inner contours, not planned in v0")
+    return best
+
+
+def _features_in_order(analysis: PartAnalysis) -> list[MachiningFeature]:
+    features = [feature for graph in analysis.graphs if graph is not None for feature in graph.features]
+    return sorted(features, key=lambda feature: (feature.kind.value, feature.id))
+
+
+def _stock_from_analysis(analysis: PartAnalysis, allowance_mm: float = PROFILE_STOCK_ALLOWANCE_MM) -> StockBounds:
+    """Stock = the part's bounding box plus an allowance on X/Y; Z stays the part's own extent."""
+    body = analysis.model.bodies[0]
+    low = (float(body.bbox_min[0]), float(body.bbox_min[1]), float(body.bbox_min[2]))
+    high = (float(body.bbox_max[0]), float(body.bbox_max[1]), float(body.bbox_max[2]))
+    return StockBounds(
+        low[0] - allowance_mm,
+        low[1] - allowance_mm,
+        high[0] + allowance_mm,
+        high[1] + allowance_mm,
+        high[2],
+        low[2],
+    )
+
+
+def _circle(center_x: float, center_y: float, radius: float, segments: int = 48) -> list[tuple[float, float]]:
+    return [
+        (
+            center_x + radius * math.cos(2.0 * math.pi * index / segments),
+            center_y + radius * math.sin(2.0 * math.pi * index / segments),
+        )
+        for index in range(segments)
+    ]

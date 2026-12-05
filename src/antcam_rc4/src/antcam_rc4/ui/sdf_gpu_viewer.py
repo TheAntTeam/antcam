@@ -17,6 +17,7 @@ Entry point: ``antcam-sdf-gpu``.
 from __future__ import annotations
 
 import sys
+from dataclasses import dataclass
 
 import numpy as np
 from PySide6.QtCore import QSize, Qt, QTimer
@@ -39,11 +40,22 @@ from PySide6.QtOpenGL import (
     QOpenGLVertexArrayObject,
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QMainWindow, QSlider, QToolBar
+from PySide6.QtWidgets import (
+    QApplication,
+    QComboBox,
+    QHBoxLayout,
+    QLabel,
+    QMainWindow,
+    QSlider,
+    QToolBar,
+    QVBoxLayout,
+    QWidget,
+)
 
 from antcam_rc4.simulation.banded import BandedGrid
 from antcam_rc4.simulation.brick_atlas import BrickAtlas
-from antcam_rc4.simulation.demo import collision_demo, demo_jobs
+from antcam_rc4.simulation.contracts import StockBounds
+from antcam_rc4.simulation.demo import DemoScene, collision_demo, demo_jobs, scene_for_demo
 from antcam_rc4.simulation.holder import HolderProfile
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.simulation.sdf3d import SdfGrid, segment_array
@@ -874,6 +886,35 @@ void main() {
 """
 
 
+#: Combo entry that plays the whole job instead of a single operation.
+JOB_KEY = "__job__"
+
+
+@dataclass(frozen=True, slots=True)
+class _Stage:
+    """One operation of a job, ready to dispatch: its cutter, its stamps, its moves."""
+
+    moves: tuple
+    tool: RevolvedToolProfile
+    primitives: np.ndarray
+
+    @property
+    def count(self) -> int:
+        return int(self.primitives.shape[0])
+
+
+def _job_stages(job, *, chunk_mm: float) -> list[_Stage]:
+    """The operations of ``job`` in plan order, each with its own tool and stamps."""
+    return [
+        _Stage(
+            moves=tuple(operation.moves),
+            tool=operation.tool.to_profile(),
+            primitives=segment_array(tuple(operation.moves), chunk_mm=chunk_mm),
+        )
+        for operation in job.operations
+    ]
+
+
 class _DemoCombo(QComboBox):
     """Combo that ignores the wheel: scrolling over the window must not change the machining."""
 
@@ -960,7 +1001,14 @@ class SdfGpuViewer(QOpenGLWidget):
 
     def carve_to(self, target: int) -> None:
         if self._gpu_carve:
-            pending = min(int(target), self.total_stamps) - self._applied
+            target = min(int(target), self.total_stamps)
+            if self._pending_scene or self._pending_tool or self._pending_reset:
+                # No context yet (the panel is built before the widget is shown): keep the furthest
+                # request, one paint will honour it. Once ready, `set_tool`/`set_scene` upload inline.
+                self._pending_target = max(self._pending_target, max(0, target))
+                self.update()
+                return
+            pending = target - self._applied
             if pending > 0 and self._ready:
                 self.makeCurrent()
                 self._carve_owned(self._applied, pending)
@@ -1223,11 +1271,25 @@ class SdfGpuViewer(QOpenGLWidget):
         return program
 
     def set_tool(self, tool: RevolvedToolProfile, primitives: np.ndarray) -> None:
-        """Switch cutter (and its stamp positions) without recreating the window."""
-        self._tool = tool
-        self._tool_radius = float(tool.radius_mm)
-        self._primitives = np.ascontiguousarray(primitives, dtype=np.float32)
-        self._pending_tool = True
+        """Switch cutter (and its stamp positions) without recreating the window.
+
+        One context switch per cutter change: finish what the previous path still had queued (with the
+        *old* stamps, of course), then swap and upload. Deferring either step to the paint loses a carve.
+        """
+        if self._ready:
+            self.makeCurrent()
+            self._apply_pending_carve()
+            self._tool = tool
+            self._tool_radius = float(tool.radius_mm)
+            self._primitives = np.ascontiguousarray(primitives, dtype=np.float32)
+            self._pending_tool = True
+            self._apply_pending_uploads()
+            self.doneCurrent()
+        else:
+            self._tool = tool
+            self._tool_radius = float(tool.radius_mm)
+            self._primitives = np.ascontiguousarray(primitives, dtype=np.float32)
+            self._pending_tool = True
         self._pending_target = 0
         self._applied = 0
         self.update()
@@ -1289,6 +1351,10 @@ class SdfGpuViewer(QOpenGLWidget):
         self._tracked = tracked
         self._assembly = None
         self._pending_scene = True
+        if self._ready:
+            self.makeCurrent()
+            self._apply_pending_uploads()
+            self.doneCurrent()
         self.update()
 
     def _upload_stamps(self) -> None:
@@ -1611,17 +1677,22 @@ class SdfGpuViewer(QOpenGLWidget):
             if loc >= 0:
                 self._compute.setUniformValue(loc, float(x), float(y), float(z))
 
-    def paintGL(self) -> None:
-        gl = self._gl
-        if gl is None:
+    def _apply_pending_uploads(self) -> None:
+        """Create/refresh the GPU resources the next carve needs, without touching the material.
+
+        Called from `paintGL` and from `carve_to`: a carve that arrives while a scene or a tool change
+        is still queued must apply that queue first, or it carves the previous path and the queue then
+        resets the counter (the operation that used to disappear, or stay half cut).
+        """
+        if not self._ready:
             return
-        if self._ready and self._pending_tool:
+        if self._pending_tool:
+            # New cutter and new stamps, same workpiece: the field keeps what the previous operations
+            # removed. Re-initialising the field here is what used to refill the stock on every change.
             self._upload_stamps()
-            self._init_sdf()
             self._applied = 0
-            self._pending_target = 0
             self._pending_tool = False
-        if self._ready and self._pending_scene:
+        if self._pending_scene:
             if self._gpu_carve:
                 self._carve_program = self._link(_CARVE_BRICK, QOpenGLShader.ShaderTypeBit.Compute)
                 self._clear_program = self._link(_CLEAR_BRICK, QOpenGLShader.ShaderTypeBit.Compute)
@@ -1635,19 +1706,45 @@ class SdfGpuViewer(QOpenGLWidget):
             self._init_sdf()
             self._applied = 0
             self._pending_scene = False
-        if self._ready and self._pending_reset:
+        if self._pending_reset:
             self._init_sdf()
             self._applied = 0
             self._pending_reset = False
-        if self._ready and self._pending_target > self._applied:
-            remaining = self._pending_target - self._applied
-            chunk = 256
-            while remaining > 0:
-                step = min(chunk, remaining)
-                self._carve_range(self._applied, step)
-                self._applied += step
-                remaining -= step
 
+    def _apply_pending_carve(self) -> None:
+        """Carve whatever the deferred path queued, in chunks (the CPU/atlas engine)."""
+        if not self._ready or self._pending_target <= self._applied:
+            return
+        remaining = self._pending_target - self._applied
+        chunk = 256
+        while remaining > 0:
+            step = min(chunk, remaining)
+            self._carve_range(self._applied, step)
+            self._applied += step
+            remaining -= step
+
+    def flush_carve(self) -> None:
+        """Apply queued uploads and queued carving *now*.
+
+        The panel switches cutter between operations: without a flush the next `set_tool` would discard
+        a carving that was still queued, and that operation would be missing from the stock.
+        """
+        if not self._ready:
+            return
+        self.makeCurrent()
+        try:
+            self._apply_pending_uploads()
+            self._apply_pending_carve()
+        finally:
+            self.doneCurrent()
+        self.update()
+
+    def paintGL(self) -> None:
+        gl = self._gl
+        if gl is None:
+            return
+        self._apply_pending_carve()
+        self._apply_pending_uploads()
         gl.glClearColor(0.055, 0.060, 0.075, 1.0)
         gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         gl.glViewport(0, 0, self.width(), self.height())
@@ -1874,44 +1971,53 @@ class SdfGpuViewer(QOpenGLWidget):
         return QSize(960, 720)
 
 
-class SdfGpuWindow(QMainWindow):
-    """Play the machining: each tick carves the next batch of tool stamps on the GPU."""
+class SdfGpuPanel(QWidget):
+    """The GPU SDF viewer with its controls: the simulation panel of the product.
+
+    Same engine and same defaults as the `antcam-sdf-gpu` demo — compute-shader carving, per-pixel
+    sphere tracing, the translucent cutter and the holder collision trace — packaged as a widget so the
+    product's Simulation tab *is* that engine instead of a second, mesh-based one.
+    """
 
     def __init__(
         self,
-        grid: SdfGrid | BandedGrid,
-        primitives: np.ndarray,
-        top_z: float,
-        tool: RevolvedToolProfile,
         *,
+        stock: StockBounds,
+        tool: RevolvedToolProfile,
+        resolution_mm: float,
         steps: int = 200,
         parent=None,
-        gpu_carve: bool = False,
-        brick_capacity: int = 4096,
     ) -> None:
         super().__init__(parent)
-        self._grid = grid
-        self._top_z = top_z
+        self._scene_data: DemoScene | None = None
+        self._job = None
+        # Reused across the operations of the same job, and the verification of each operation (a full
+        # heightfield run) remembered per job: switching operation must cost a paint, not a simulation.
+        self._sdf_grid: SdfGrid | None = None
+        self._job_key = ""
+        # Whole-job playback: the operations in order, and how far into them the slider is.
+        self._stages: list[_Stage] = []
+        self._stages_stock = None
+        self._position = 0
+        self._current_stage = -1
+        self._stage_start = 0
+        self._verdicts: dict[tuple[str, int], str] = {}
+        self._Title = ""
+        self._resolution = float(resolution_mm)
         self._steps = steps
-        self._total = int(primitives.shape[0])
-        self._per_step = max(1, self._total // max(1, steps))
-        self._resolution = grid.resolution_mm
+        self._total = 0
+        self._per_step = 1
+
         self._viewer = SdfGpuViewer(
-            grid,
-            primitives,
-            top_z,
+            SdfGrid(stock, resolution_mm),
+            np.zeros((0, 5), dtype=np.float32),
+            stock.top_z,
             tool,
             self,
-            gpu_carve=gpu_carve,
-            brick_capacity=brick_capacity,
         )
-        self.setCentralWidget(self._viewer)
-        self.setWindowTitle("AntCAM RC4 — GPU SDF view")
-        self.resize(1180, 760)
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(40)
-        self._timer.timeout.connect(self._tick)
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.setSpacing(0)
 
         toolbar = QToolBar("Machining", self)
         toolbar.setMovable(False)
@@ -1923,68 +2029,421 @@ class SdfGpuWindow(QMainWindow):
         self._tool_action.setCheckable(True)
         self._tool_action.setToolTip("Mostra il corpo utensile in trasparenza")
         self._tool_action.toggled.connect(self._viewer.show_tool)
-        self._demo_combo = _DemoCombo(self)
-        self._demo_combo.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
-        for job in demo_jobs():
-            self._demo_combo.addItem(job.name, job.key)
-        collision = collision_demo()
-        self._demo_combo.addItem(collision.name, collision.key)
-        self._demo_combo.currentIndexChanged.connect(self._on_demo_changed)
+        # No demo picker: the panel shows a planned job. Demos belong to the `antcam-sdf-gpu` dev tool,
+        # which loads them through `set_demo`/`load_scene` without any UI for choosing them.
+        self._operation_combo = _DemoCombo(self)
+        self._operation_combo.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self._operation_combo.currentIndexChanged.connect(self._on_operation_changed)
+        self._operation_combo.hide()
+        self._job = None
         self._slider = QSlider(Qt.Orientation.Horizontal, self)
-        self._slider.setRange(0, self._total)
         self._slider.valueChanged.connect(self._on_slider)
         toolbar.addAction(self._play_action)
         toolbar.addAction(reset)
         toolbar.addAction(self._tool_action)
-        toolbar.addWidget(self._demo_combo)
         toolbar.addWidget(self._slider)
-        self.addToolBar(toolbar)
+        layout.addWidget(toolbar)
+        # The entity selector is the panel's own row, not a toolbar widget: it must be obvious that the
+        # stock can be looked at operation by operation without losing what the previous ones cut.
+        selector = QHBoxLayout()
+        selector.setContentsMargins(8, 2, 8, 2)
+        selector.addWidget(QLabel("Entità:", self))
+        selector.addWidget(self._operation_combo, 1)
+        layout.addLayout(selector)
+        self._operation_combo.setMinimumWidth(280)
+        layout.addWidget(self._viewer, 1)
         self._status = QLabel(self)
-        self.statusBar().addWidget(self._status, 1)
-        self._viewer.fit_view()
-        self._update_status(0)
+        layout.addWidget(self._status)
 
-    def select_demo(self, key: str) -> None:
-        index = self._demo_combo.findData(key)
-        if index >= 0:
-            self._demo_combo.setCurrentIndex(index)
+        self._timer = QTimer(self)
+        self._timer.setInterval(40)
+        self._timer.timeout.connect(self._tick)
 
-    def _on_demo_changed(self, _index: int) -> None:
-        """Rebuild the scene for the selected demo — for **every** demo, not only for the collision one."""
-        key = self._demo_combo.currentData()
-        if not key:
-            return
-        from antcam_rc4.simulation.demo import scene_for_demo
-        from antcam_rc4.simulation.sdf3d import segment_array
+    # ------------------------------------------------------------------ construction helpers
+
+    @classmethod
+    def from_demo(
+        cls,
+        key: str = "pocket",
+        *,
+        resolution_mm: float = 0.1,
+        step_mm: float = 1.0,
+        bricks: bool = False,
+        brick_budget_mb: float = 384.0,
+        steps: int = 200,
+        parent=None,
+    ) -> SdfGpuPanel:
+        """Panel on the scene of ``key``, on the dense engine or the narrow band (``bricks``).
+
+        This is the same decision `antcam-sdf-gpu` makes in `main`, in one place: the product tab and
+        the demo cannot diverge on which engine or resolution they show.
+        """
+        scene = scene_for_demo(key, base_resolution_mm=max(resolution_mm, 0.05))
+        if bricks:
+            from antcam_rc4.simulation.brick_atlas import choose_brick_resolution
+
+            capacity = max(64, int(brick_budget_mb * 1e6 / (4 * 10 * 10 * 10)))
+            chosen, needed = choose_brick_resolution(
+                scene.stock, scene.resolution_mm or resolution_mm, capacity=capacity
+            )
+            print(
+                f"bricks: {chosen:g} mm, up to {needed} bricks "
+                f"({needed * 1000 * 4 / 1e6:.0f} MB of atlas, budget {brick_budget_mb:.0f} MB)"
+            )
+        del step_mm
+        panel = cls(
+            stock=scene.stock,
+            tool=scene.tool,
+            resolution_mm=scene.resolution_mm or resolution_mm,
+            steps=steps,
+            parent=parent,
+        )
+        panel.set_demo(key)
+        return panel
+
+    @classmethod
+    def from_job(cls, job, *, resolution_mm: float = 0.25, parent=None) -> SdfGpuPanel:
+        """Panel on a planned `Job` (planner v0): the path the product generated, ready to simulate."""
+        first = job.operations[0]
+        panel = cls(
+            stock=job.stock,
+            tool=first.tool.to_profile(),
+            resolution_mm=resolution_mm,
+            parent=parent,
+        )
+        panel.load_job(job, -1)
+        return panel
+
+    # ------------------------------------------------------------------ scene
+
+    def load_scene(
+        self,
+        *,
+        stock,
+        moves,
+        tool,
+        title: str,
+        holder=None,
+        resolution_mm: float | None = None,
+    ) -> None:
+        """Play an arbitrary scene: the stock, the path and the tool, already decided by the caller.
+
+        Both a demo and a planned `Job` come through here, so the engine cannot behave differently for
+        one or the other.
+        """
 
         self.pause()
-        scene = scene_for_demo(key, base_resolution_mm=self._resolution)
-        primitives = segment_array(scene.moves, chunk_mm=1.0)
-        grid = SdfGrid(scene.stock, scene.resolution_mm or self._resolution)
+        self._resolution = float(resolution_mm or self._resolution)
+        primitives = segment_array(tuple(moves), chunk_mm=1.0)
+        # The grid depends only on the stock and the resolution: switching operation in the same job must
+        # not allocate (and upload) the whole field again.
+        grid = self._sdf_grid
+        if grid is None or grid.bounds != stock or grid.resolution_mm != self._resolution:
+            grid = self._sdf_grid = SdfGrid(stock, self._resolution)
         self._total = int(primitives.shape[0])
         self._per_step = max(1, self._total // max(1, self._steps))
+        self._slider.blockSignals(True)
         self._slider.setRange(0, self._total)
         self._slider.setValue(0)
-        # One path for both branches: the stock, the tool and the path always come from the same scene,
-        # so switching away from the collision demo puts the catalogue's stock back.
-        self._viewer.set_scene(grid, primitives, scene.stock.top_z, scene.tool, tracked=scene.holder)
-        self._viewer.set_tool(scene.tool, primitives)
-        self._viewer.track_assembly(scene.holder)
-        if scene.holder is None:
+        self._slider.blockSignals(False)
+        self._viewer.set_scene(grid, primitives, stock.top_z, tool, tracked=holder)
+        self._viewer.set_tool(tool, primitives)
+        self._viewer.track_assembly(holder)
+        if holder is None:
             self._viewer.set_assembly((0.0, 0.0, 0.0), None)
+        self._Title = title
         self._update_status(0)
-        self.setWindowTitle(scene.title)
+
+    def set_demo(self, key: str) -> None:
+        """Load ``key``'s demo scene: stock, tool, path and the holder to track (if any)."""
+        from antcam_rc4.simulation.demo import scene_for_demo
+
+        scene = scene_for_demo(key, base_resolution_mm=self._resolution)
+        self._scene_data = scene
+        self._job = None
+        self._operation_combo.hide()
+        self.load_scene(
+            stock=scene.stock,
+            moves=scene.moves,
+            tool=scene.tool,
+            title=scene.title,
+            holder=scene.holder,
+            resolution_mm=scene.resolution_mm,
+        )
+
+    # ------------------------------------------------------------------ planned jobs
+
+    def load_job(self, job, index: int = -1) -> None:
+        """Play a planned `Job`: ``index=-1`` is the whole job in plan order, ``index>=0`` one operation.
+
+        The engine carves with one tool per dispatch and an operation *is* one tool, so the whole job is a
+        sequence of dispatches that keep the field: that is the default, because a single operation only
+        shows what that operation removes, not what the stock ends up like.
+        """
+        if not job.operations:
+            raise ValueError("the job has no operations to simulate")
+        self.pause()
+        self._job = job
+        self._job_key = job.fingerprint
+        self._verdicts = {key: value for key, value in self._verdicts.items() if key[0] == self._job_key}
+        blocked = self._operation_combo.blockSignals(True)
+        self._operation_combo.clear()
+        total = sum(len(operation.moves) for operation in job.operations)
+        self._operation_combo.addItem(f"Tutto il job · {len(job.operations)} operazioni · {total} mosse", JOB_KEY)
+        for position, operation in enumerate(job.operations):
+            self._operation_combo.addItem(
+                f"{position + 1}. {operation.kind.value} Ø{operation.tool.diameter_mm:g} mm "
+                f"({len(operation.moves)} mosse)",
+                position,
+            )
+        # Default: the whole job. One operation is a *view*, and looking at one path is not the same as
+        # verifying the part: the other operations' stock stays where it was.
+        self._operation_combo.setCurrentIndex(0 if index < 0 else min(index + 1, len(job.operations)))
+        self._operation_combo.blockSignals(blocked)
+        self._operation_combo.show()
+        self._stages = _job_stages(job, chunk_mm=1.0)
+        self._stages_stock = job.stock
+        self._current_stage = -1
+        self._position = 0
+        self._load_operation(self._operation_combo.currentData())
+
+    def _load_operation(self, index) -> None:
+        job = self._job
+        if job is None or not job.operations:
+            return
+        if index == JOB_KEY or index is None:
+            self._load_whole_job()
+            return
+        position = max(0, min(int(index), len(job.operations) - 1))
+        operation = job.operations[position]
+        tool = operation.tool.to_profile()
+        # The stock is the result of the operations before this one: replay them instead of resetting.
+        # Material removed by operation 1 must still be gone when operation 3 is on stage.
+        if self._stages:
+            self._replay_prefix(position)
+            self._viewer.set_tool(tool, self._stages[position].primitives)
+            self._total = self._stages[position].count
+            self._position = 0
+            self._slider.blockSignals(True)
+            self._slider.setRange(0, self._total)
+            self._slider.setValue(0)
+            self._slider.blockSignals(False)
+        else:
+            self.load_scene(
+                stock=job.stock,
+                moves=operation.moves,
+                tool=tool,
+                title=f"{job.part} — {operation.kind.value} Ø{operation.tool.diameter_mm:g} mm",
+            )
+        # Verified numbers straight from the plan: the same moves the panel is about to carve. Simulated
+        # once per operation and job: a second visit to the same operation is a lookup, not a run.
+        stock_note = f" · stock con operazioni 1-{position} applicate" if position > 0 else ""
+        cached = self._verdicts.get((self._job_key, position))
+        if cached is not None:
+            self._status.setText(cached + stock_note)
+            return
+        from antcam_rc4.simulation import simulate
+        from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend, HeightfieldSettings
+
+        backend = HeightfieldBackend(job.stock, HeightfieldSettings(resolution_mm=1.0))
+        outcome = simulate(backend, operation.moves, tool)
+        verdict = (
+            f"{operation.kind.value} · Ø{operation.tool.diameter_mm:g} mm · {len(operation.moves)} mosse · "
+            f"simulato: {outcome.removal.removed_volume_mm3:.0f} mm³ rimossi, "
+            f"{len(outcome.collisions)} collisioni"
+        )
+        self._verdicts[(self._job_key, position)] = verdict
+        self._status.setText(verdict + stock_note)
+
+    def _replay_prefix(self, stage_index: int) -> None:
+        """Reset to the stock and cut every operation *before* ``stage_index``, each with its tool.
+
+        Choosing a simulation entity must not undo the machining: the stock you look at is what the
+        previous operations left behind.
+        """
+        job = self._job
+        if job is None or not self._stages:
+            return
+        first = self._stages[0]
+        self.load_scene(
+            stock=self._stages_stock,
+            moves=first.moves,
+            tool=first.tool,
+            title=f"{job.part} — {job.operations[0].kind.value} Ø{job.operations[0].tool.diameter_mm:g} mm",
+        )
+        if stage_index <= 0:
+            self._current_stage = -1
+            return
+        # Everything before the selected operation is already machined. `set_tool` uploads the stamps
+        # inline, so each stage can be carved straight away: no paint round-trip per operation.
+        self._viewer.carve_to(first.count)
+        for index in range(1, stage_index):
+            stage = self._stages[index]
+            self._viewer.set_tool(stage.tool, stage.primitives)
+            self._viewer.carve_to(stage.count)
+        self._current_stage = -1
+        self._position = 0
+
+    def _load_whole_job(self) -> None:
+        """Simulate every operation in order on the same stock, each with its own tool.
+
+        One tool per dispatch is what the engine needs, so switching operation swaps the cutter and its
+        stamps *without* resetting the field: the stock keeps what the previous operations removed.
+        """
+        job = self._job
+        if job is None or not self._stages:
+            return
+        first = self._stages[0]
+        self.load_scene(
+            stock=self._stages_stock,
+            moves=first.moves,
+            tool=first.tool,
+            title=f"{job.part} — job completo ({len(self._stages)} operazioni)",
+        )
+        self._position = 0
+        self._current_stage = 0
+        self._stage_start = 0
+        self._total = sum(stage.count for stage in self._stages)
+        self._per_step = max(1, self._total // max(1, self._steps))
+        self._slider.blockSignals(True)
+        self._slider.setRange(0, self._total)
+        self._slider.setValue(0)
+        self._slider.blockSignals(False)
+        self._status.setText(self._job_verdict())
+
+    def _carve_job_to(self, position: int) -> None:
+        """Carve the job forward to ``position`` global stamps, one operation at a time.
+
+        The walk is *incremental*: every call carves only the stamps between the current position and the
+        target. Re-walking from the first operation (and re-uploading its stamps, which resets the
+        counter) made every frame after the first operation cost a full replay of the job.
+        """
+        target = max(0, min(int(position), self._total))
+        if target < self._position:
+            # Material cannot grow back: seeking backwards means replaying from the untouched stock.
+            self.pause()
+            self._load_whole_job()
+        while self._position < target:
+            stage = self._stages[self._current_stage]
+            local = self._position - self._stage_start
+            if local >= stage.count:
+                if not self._advance_stage():
+                    self._position = target
+                    return
+                continue
+            step = min(stage.count - local, target - self._position)
+            self._viewer.carve_to(local + step)
+            self._position += step
+
+    def _advance_stage(self) -> bool:
+        """Switch to the next operation of the job; ``False`` when there is none left."""
+        if self._current_stage + 1 >= len(self._stages):
+            return False
+        self._stage_start += self._stages[self._current_stage].count
+        self._current_stage += 1
+        stage = self._stages[self._current_stage]
+        self._viewer.set_tool(stage.tool, stage.primitives)
+        return True
+
+    def _job_verdict(self) -> str:
+        """The whole job verified on one stock: the numbers a single operation cannot give."""
+        key = (self._job_key, -1)
+        cached = self._verdicts.get(key)
+        if cached is not None:
+            return cached
+        job = self._job
+        if job is None:
+            return ""
+        verdict = f"job {job.part} · {len(self._stages)} operazioni"
+        from antcam_rc4.simulation.job_runner import run_sequence
+
+        outcomes = run_sequence(
+            self._stages_stock,
+            [(stage.moves, stage.tool) for stage in self._stages],
+            resolution_mm=1.0,
+        )
+        removed = sum(outcome.removed_mm3 for outcome in outcomes)
+        collisions = sum(len(outcome.collisions) for outcome in outcomes)
+        verdict += f" · simulato: {removed:.0f} mm³ rimossi, {collisions} collisioni"
+        if collisions:
+            verdict += " (vedi le operazioni)"
+        self._verdicts[key] = verdict
+        return verdict
+
+    def _on_operation_changed(self, index: int) -> None:
+        if self._job is not None:
+            self.pause()
+            self._load_operation(self._operation_combo.currentData())
+
+    @property
+    def job(self):
+        return self._job
+
+    @property
+    def operation_combo(self) -> QComboBox:
+        return self._operation_combo
+
+    @property
+    def viewer(self) -> SdfGpuViewer:
+        return self._viewer
+
+    @property
+    def tool_action(self) -> QAction:
+        return self._tool_action
+
+    @property
+    def title(self) -> str:
+        return self._Title
+
+    @property
+    def status_text(self) -> str:
+        return self._status.text()
+
+    # ------------------------------------------------------------------ playback
+
+    def _is_whole_job(self) -> bool:
+        return self._job is not None and self._operation_combo.currentData() == JOB_KEY
+
+    def _engine_label(self) -> str:
+        """Which engine is actually carving: the GPU compute path or the CPU fallback."""
+        if self._viewer._gpu_carve:  # noqa: SLF001 - the label is about this engine
+            return "GPU"
+        return "CPU (fallback)"
 
     def _update_status(self, applied: int) -> None:
-        self._status.setText(f"stamps {applied}/{self._total}")
+        if self._is_whole_job() and self._job is not None and self._stages:
+            operation = self._job.operations[min(self._current_stage, len(self._stages) - 1)]
+            name = f" · {operation.kind.value} Ø{operation.tool.diameter_mm:g} mm"
+            self._status.setText(
+                f"job {self._job.part}{name} · stamps {applied}/{self._total} · motore {self._engine_label()}"
+            )
+            return
+        if self._job is not None:
+            position = self._operation_combo.currentData()
+            prefix = ""
+            if isinstance(position, int) and position > 0:
+                prefix = f" · stock con operazioni 1-{position} applicate"
+            self._status.setText(f"job {self._job.part}{prefix} · stamps {applied}/{self._total}")
+            return
+        scene = self._scene_data
+        if scene is None:
+            self._status.setText(f"stamps {applied}/{self._total}")
+            return
+        self._status.setText(f"stamps {applied}/{self._total} · {scene.tool.kind} Ø{scene.tool.diameter_mm:g} mm")
 
     def _on_slider(self, value: int) -> None:
-        self._viewer.carve_to(value)
+        if self._is_whole_job():
+            self._carve_job_to(value)
+        else:
+            self._viewer.carve_to(value)
         self._update_status(value)
 
     def play(self) -> None:
         if self._viewer.applied_stamps >= self._total:
-            self._viewer.carve_to(0)
+            if self._is_whole_job():
+                self._load_whole_job()
+            else:
+                self._viewer.carve_to(0)
         self._timer.start()
         self._play_action.setText("Pause")
         self._play_action.triggered.disconnect()
@@ -1998,26 +2457,60 @@ class SdfGpuWindow(QMainWindow):
 
     def reset(self) -> None:
         self.pause()
+        if self._is_whole_job():
+            self._load_whole_job()
+            return
         self._viewer.carve_to(0)
         self._update_status(0)
 
     def _tick(self) -> None:
-        applied = self._viewer.applied_stamps
+        applied = self._position if self._is_whole_job() else self._viewer.applied_stamps
         if applied >= self._total:
             self.pause()
             return
         target = min(self._total, applied + self._per_step)
-        self._viewer.carve_to(target)
+        if self._is_whole_job():
+            self._carve_job_to(target)
+        else:
+            self._viewer.carve_to(target)
         self._slider.blockSignals(True)
         self._slider.setValue(target)
         self._slider.blockSignals(False)
         self._update_status(target)
 
 
+class SdfGpuWindow(QMainWindow):
+    """Standalone window around `SdfGpuPanel` (`antcam-sdf-gpu`)."""
+
+    def __init__(self, panel: SdfGpuPanel, parent=None) -> None:
+        super().__init__(parent)
+        self._panel = panel
+        self.setCentralWidget(panel)
+        self.setWindowTitle(panel.title)
+        self.resize(1180, 760)
+
+    @property
+    def panel(self) -> SdfGpuPanel:
+        return self._panel
+
+    @property
+    def _viewer(self) -> SdfGpuViewer:
+        return self._panel.viewer
+
+    @property
+    def _tool_action(self) -> QAction:
+        return self._panel.tool_action
+
+    def select_demo(self, key: str) -> None:
+        """Load a demo scene (dev tool): there is no picker in the panel any more."""
+        self._panel.set_demo(key)
+        self.setWindowTitle(self._panel.title)
+
+
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    from antcam_rc4.simulation.demo import collision_demo, collision_demo_check, demo_session
+    from antcam_rc4.simulation.demo import collision_demo_check
 
     parser = argparse.ArgumentParser(description="AntCAM GPU SDF view")
     parser.add_argument("--demo", choices=[job.key for job in demo_jobs()] + [collision_demo().key], default="pocket")
@@ -2044,39 +2537,22 @@ def main(argv: list[str] | None = None) -> int:
 
     collision = collision_demo()
     if args.demo == collision.key:
-        stock, tool, moves = collision.stock, collision.tool, list(collision.moves)
         check = collision_demo_check(collision)
-        print(f"{collision.name}: {len(check.collisions)} movimenti in collisione su {len(moves)}")
+        print(f"{collision.name}: {len(check.collisions)} movimenti in collisione su {len(collision.moves)}")
         if check.worst is not None:
             print(f"  {check.worst.to_issue().message} (move {check.worst.move_index})")
-    else:
-        stock, _, _, tool, moves = demo_session(demo_key=args.demo, backend_name="heightfield")
-    resolution = max(args.resolution, collision.resolution_mm) if args.demo == collision.key else args.resolution
-    app = QApplication.instance() or QApplication(sys.argv)
-    primitives = segment_array(moves, chunk_mm=args.step)
-    if args.bricks:
-        # Narrow band on the GPU: the finest level whose bricks fit the budget (M5), never a refusal.
-        from antcam_rc4.simulation.banded import BandedGrid
-        from antcam_rc4.simulation.brick_atlas import bricks_needed, choose_brick_resolution
 
-        capacity = max(64, int(args.brick_budget_mb * 1e6 / (4 * 10 * 10 * 10)))
-        resolution, needed = choose_brick_resolution(stock, resolution, capacity=capacity)
-        print(
-            f"bricks: {resolution:g} mm, up to {needed} bricks "
-            f"({needed * 1000 * 4 / 1e6:.0f} MB of atlas, budget {args.brick_budget_mb:.0f} MB, "
-            f"capacity {capacity}) instead of {bricks_needed(stock, args.resolution)} bricks at {args.resolution:g} mm"
-        )
-        grid = BandedGrid(stock, resolution)
-        window = SdfGpuWindow(grid, primitives, stock.top_z, tool, gpu_carve=True, brick_capacity=capacity)
-    else:
-        grid = SdfGrid(stock, resolution)
-        window = SdfGpuWindow(grid, primitives, stock.top_z, tool)
-    window.select_demo(args.demo)
+    app = QApplication.instance() or QApplication(sys.argv)
+    panel = SdfGpuPanel.from_demo(
+        args.demo,
+        resolution_mm=max(args.resolution, collision.resolution_mm) if args.demo == collision.key else args.resolution,
+        step_mm=args.step,
+        bricks=args.bricks,
+        brick_budget_mb=args.brick_budget_mb,
+    )
     if args.tool:
-        window._tool_action.setChecked(True)
-    if args.demo == collision.key:
-        window._viewer.track_assembly(collision.holder)
-        window.setWindowTitle(f"AntCAM RC4 — {collision.name}")
+        panel.tool_action.setChecked(True)
+    window = SdfGpuWindow(panel)
     # Two-monitor desks: the window manager may put it on any output (and a game can cover it
     # there). Open on the primary screen, where the user is looking. Only X11 honours `move()`:
     # under Wayland the compositor places the window itself.

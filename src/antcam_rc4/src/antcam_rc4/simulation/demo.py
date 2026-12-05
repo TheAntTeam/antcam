@@ -347,9 +347,18 @@ def demo_session(
     if backend_name == "heightfield":
         settings = HeightfieldSettings(resolution_mm=min_cell_mm)
         backend = HeightfieldBackend(stock, settings)
-    else:
+    elif backend_name == "sdf":
+        from antcam_rc4.simulation.backends.sdf import SdfBackend, SdfSettings
+
+        settings = SdfSettings(resolution_mm=min_cell_mm)
+        backend = SdfBackend(stock, settings)
+    elif backend_name == "smooth_columns":
         settings = SmoothColumnsSettings(base_cell_mm=base_cell_mm, fine_cell_mm=0.5, fine_margin_mm=0.5)
         backend = SmoothColumnsBackend.from_moves(stock, moves, tool, settings)
+    else:
+        # An unknown name used to fall into `smooth_columns` in silence, so asking for the SDF engine
+        # quietly played the view backend instead. A simulation must not be a different simulation.
+        raise ValueError(f"unknown backend {backend_name!r}: expected one of heightfield, sdf, smooth_columns")
     return stock, settings, backend, tool, moves
 
 

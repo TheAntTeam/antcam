@@ -285,9 +285,22 @@ G-code validato, in modo deterministico, da CLI e da UI. Niente AI: planner dete
 5.2 **Planner v0**: `HOLE` → foratura (o elica se Ø > utensile), `POCKET` → `clear_area` + `finish_contour`,
 `CONTOUR` → profilatura con tab opzionali; scelta utensile via `toolpath.capabilities` + `tooling`
 (usura), feed/speed via `calculators` con citazione. Output = `Job` + decision log.
+**Fatto (2026-12-05)**, `planner/plan.py`: `HOLE` → elica (`clear_area` sul cerchio del foro; la punta
+solo se il catalogo ne ha una della misura), `POCKET` → `clear_area`, `CONTOUR` → profilatura passante con
+l'utensile scelto per **sporgenza** (una fresa Ø3,175 non arriva a 18 mm). Feed/rpm da `calculators`,
+decisioni per ogni scelta *e* per ogni rinuncia (foro più profondo dello stickout, contorni interni,
+feature senza strategia, duplicati del riconoscitore). Differenze dal piano, dichiarate: il dominio
+`job/` non è un package separato (Job/Operation vivono nel planner) e **WCS, macchina e sovrammetti non
+ci sono ancora**; `tooling` (usura) non è consultato: la scelta utensile usa solo catalogo + sporgenza.
 
 5.3 **Motion layer** `toolpath/motion.py` — il tassello mancante: step-down, ingressi (plunge/rampa/elica
 secondo capability), link e retract ordinati → sequenza `Move` del contratto di simulazione.
+**Fatto (2026-12-05)**: `clearing_moves` / `finishing_moves` / `level_depths_mm`; ramp *lungo il
+contorno* (una rampa in linea retta usciva dal pezzo: servono `drop/tan(angolo)` mm), politica dei
+rapidi (su, attraverso al piano di sicurezza, giù verticale — una diagonale scende sotto il piano), feed
+obbligatori dal calculator, errore esplicito quando la rampa non entra nel loop. Test
+`tests/test_motion.py` (7), incluso il giro completo clearing → `Move` → `simulate()` → volume rimosso
+atteso e nessuna collisione.
 
 5.4 **Validazione**: simulazione con il backend di verifica → volume rimosso vs target feature,
 rest residuo, collisioni, uscita da stock/inviluppo → `ValidationReport` con gate duri.
@@ -298,6 +311,16 @@ il fondo stock, feed ≤ max macchina, sequenza M3/M5 corretta); file golden.
 5.6 **Interfacce**: CLI `antcam-rc4 plan part.step --out job.json --gcode part.nc`; UI con pulsante
 *Pianifica*, overlay toolpath sul pezzo, tab Simulation sul job reale (non più `demo`),
 export G-code disabilitato se la validazione fallisce.
+**Parzialmente fatto (2026-12-06)**: il tab **CAM** segue la disposizione del tab STEP (pezzo a sinistra,
+descrizione a destra), pianifica **automaticamente all'import** con interruttore esplicito («Automatico
+all'import», persistito in `preferences`) e «Rigenera» a mano, raggruppa le operazioni per **tipo di
+lavoro** o **utensile**, e la selezione costa solo un ridisegno di linee: il job entra in simulazione
+quando il tab Simulation viene mostrato (caricamento pigro). Già prima: c'era un tab **CAM** separato (`ui/toolpath_viewer.py`) con *Pianifica*,
+la tabella delle operazioni, il log delle decisioni e il **path disegnato attorno al pezzo** (colore per
+operazione, selezionata in evidenza, rapidi solo per l'operazione in scena); la selezione passa il job al
+tab **Simulation**, che lo gioca operazione per operazione col suo utensile. Manca: voce `antcam-rc4 plan`
+sulla CLI (c'è `tools/plan_part.py`), overlay del path nel tab STEP, export G-code e il gate di validazione
+(5.4).
 
 **Uscita**: test E2E sul corpus STEP → G-code golden, fingerprint stabile, validazione verde, smoke UI.
 Da qui riprende la roadmap: Fase B (selezione facce, stock setup UI, altre strategie), poi C/D (knowledge + AI).

@@ -143,6 +143,14 @@ class MeshViewer(QOpenGLWidget):
         self._line_vbo: QOpenGLBuffer | None = None
         self._mesh_vertex_count = 0
         self._line_vertex_count = 0
+        # Extra lines drawn with the part and nothing else: the toolpath in the CAM tab. Rows are
+        # (x, y, z, r, g, b, a), two rows per segment, the same layout as the part's own lines.
+        self._overlay_lines = np.empty((0, 7), dtype=np.float32)
+        self._overlay_bbox: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
+        # A toolpath that runs below the top face is hidden by the part exactly like in the machine: on top
+        # of the part it reads as a path, and that is the default in CAM software.
+        self._path_on_top = True
+        self._part_line_vertex_count = 0
 
         self._last_mouse = None
         self._drag_mode: str | None = None
@@ -176,20 +184,72 @@ class MeshViewer(QOpenGLWidget):
             self.doneCurrent()
         self.update()
 
+    def set_overlay_lines(self, data: np.ndarray | None) -> None:
+        """Draw extra lines on top of the part (the toolpath); ``None`` removes them.
+
+        The caller passes vertices, not a list of segments, so a path of thousands of moves costs one
+        upload and no per-move Python object.
+        """
+        if data is None or len(data) == 0:
+            self._overlay_lines = np.empty((0, 7), dtype=np.float32)
+            self._overlay_bbox = None
+        else:
+            self._overlay_lines = np.ascontiguousarray(data, dtype=np.float32)
+            points = self._overlay_lines[:, :3]
+            low, high = points.min(axis=0), points.max(axis=0)
+            self._overlay_bbox = (
+                (float(low[0]), float(low[1]), float(low[2])),
+                (float(high[0]), float(high[1]), float(high[2])),
+            )
+        if self._ready:
+            self.makeCurrent()
+            self._upload_lines()
+            self.doneCurrent()
+        self.update()
+
+    @property
+    def path_on_top(self) -> bool:
+        return self._path_on_top
+
+    def set_path_on_top(self, enabled: bool) -> None:
+        """Draw the overlay through the part (``True``) or let the part hide it, as cut (``False``)."""
+        self._path_on_top = bool(enabled)
+        self.update()
+
+    @property
+    def line_counts(self) -> tuple[int, int]:
+        """Vertices of the part's own lines and of everything drawn: a test reads the split."""
+        return self._part_line_vertex_count, self._line_vertex_count
+
+    @property
+    def overlay_bounds(self) -> tuple[tuple[float, float, float], tuple[float, float, float]] | None:
+        return self._overlay_bbox
+
     def clear(self) -> None:
         """Remove the current model and show an empty viewport."""
         self._model = None
         self._highlight = {}
         self._mesh_vertex_count = 0
         self._line_vertex_count = 0
+        self._overlay_lines = np.empty((0, 7), dtype=np.float32)
+        self._overlay_bbox = None
         self.update()
 
     def fit_view(self) -> None:
-        """Frame the current model."""
+        """Frame the current model, together with the overlay when there is one."""
         if self._model is None or not self._model.bodies:
             return
+        low = np.asarray(self._model.bbox_min, dtype=np.float64)
+        high = np.asarray(self._model.bbox_max, dtype=np.float64)
+        if self._overlay_bbox is not None:
+            low = np.minimum(low, np.asarray(self._overlay_bbox[0], dtype=np.float64))
+            high = np.maximum(high, np.asarray(self._overlay_bbox[1], dtype=np.float64))
         aspect = self.width() / max(self.height(), 1)
-        self._camera.fit(self._model.bbox_min, self._model.bbox_max, aspect)
+        self._camera.fit(
+            (float(low[0]), float(low[1]), float(low[2])),
+            (float(high[0]), float(high[1]), float(high[2])),
+            aspect,
+        )
         self.update()
 
     def reset_view(self) -> None:
@@ -252,8 +312,16 @@ class MeshViewer(QOpenGLWidget):
         if not self._ready or self._model is None:
             return
         self._upload_mesh()
+        self._upload_lines()
 
+    def _upload_lines(self) -> None:
+        """The model's own lines (edges, grid, triad) and then the overlay: one draw call."""
+        if not self._ready or self._model is None:
+            return
         line_data = self._line_vertex_data(self._model)
+        self._part_line_vertex_count = len(line_data)
+        if len(self._overlay_lines):
+            line_data = np.concatenate((line_data, self._overlay_lines), axis=0)
         self._line_vertex_count = len(line_data)
         self._upload(self._line_vao, self._line_vbo, self._line_program, line_data, stride=7, solid=False)
 
@@ -411,7 +479,16 @@ class MeshViewer(QOpenGLWidget):
             self._line_program.bind()
             self._set_matrix(self._line_program, "u_view_projection", mvp)
             self._line_vao.bind()
-            self._gl.glDrawArrays(GL_LINES, 0, self._line_vertex_count)
+            # The part's own lines (edges, grid, triad) respect the part; the overlay does not, so a path
+            # that runs below the top face is still visible where it actually goes.
+            self._gl.glDrawArrays(GL_LINES, 0, self._part_line_vertex_count)
+            overlay_count = self._line_vertex_count - self._part_line_vertex_count
+            if overlay_count > 0:
+                if self._path_on_top:
+                    self._gl.glDisable(GL_DEPTH_TEST)
+                self._gl.glDrawArrays(GL_LINES, self._part_line_vertex_count, overlay_count)
+                if self._path_on_top:
+                    self._gl.glEnable(GL_DEPTH_TEST)
             self._line_vao.release()
             self._line_program.release()
             self._gl.glDepthMask(True)

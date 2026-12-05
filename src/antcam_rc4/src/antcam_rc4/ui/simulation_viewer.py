@@ -21,20 +21,14 @@ from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import (
     QApplication,
     QCheckBox,
-    QComboBox,
-    QHBoxLayout,
     QLabel,
     QMainWindow,
-    QProgressDialog,
-    QPushButton,
-    QSlider,
     QToolBar,
-    QVBoxLayout,
     QWidget,
 )
 
-from antcam_rc4.simulation.demo import build_demo_timeline, demo_job, demo_jobs, demo_tools
-from antcam_rc4.simulation.render import RenderMesh, RenderScene, make_scene, material_meshes, vertex_normals
+from antcam_rc4.simulation.demo import build_demo_timeline, demo_jobs
+from antcam_rc4.simulation.render import RenderMesh, RenderScene, make_scene, vertex_normals
 from antcam_rc4.simulation.timeline import SimulationTimeline
 from antcam_rc4.ui.camera import OrbitCamera
 
@@ -104,6 +98,17 @@ void main() { frag_color = v_color; }
 """
 
 
+#: Default backend of the standalone timeline viewer (`antcam-sim-view`, the 2.5D comparison tool).
+#: The **product** does not use this module any more: its Simulation tab is `ui/sdf_gpu_viewer.py`
+#: (`antcam-sdf-gpu`), the GPU engine with the same defaults as the demo.
+DEFAULT_BACKEND = "sdf"
+
+#: Nearest resolution used for the SDF playback. Every frame keeps a *dense* snapshot (the timeline
+#: stores one per frame), so the playback trades detail for memory: 0,5 mm is ~0,8 MB per frame here,
+#: while 0,25 mm would be ~6 MB per frame and 0,15 mm would not fit in memory at all.
+SDF_PLAYBACK_MM = 0.5
+
+
 def _flat_vertices(mesh: RenderMesh) -> np.ndarray:
     vertices = mesh.vertices.astype(np.float64, copy=False)
     triangles = mesh.triangles
@@ -128,26 +133,6 @@ def _expanded_colors(mesh: RenderMesh, triangles: np.ndarray, count: int) -> np.
     if mesh.colors is not None and len(mesh.colors) == len(mesh.vertices):
         return mesh.colors[triangles].reshape(-1, 3).astype(np.float32, copy=False)
     return np.tile(np.asarray(mesh.color[:3], dtype=np.float32), (count, 1))
-
-
-def _build_meshes_with_dialog(parent: QWidget, timeline: SimulationTimeline) -> tuple[tuple[RenderMesh, ...], ...]:
-    """Build all playback meshes up front with a modal progress dialog.
-
-    Building them once avoids the previous slow fallback path (a fresh Shapely mesh per frame
-    on the UI thread); the modal dialog communicates the one-time cost instead.
-    """
-    total = len(timeline.frames)
-    dialog = QProgressDialog("Preparing simulation frames…", "", 0, total, parent)
-    dialog.setWindowTitle("AntCAM")
-    dialog.setWindowModality(Qt.WindowModality.WindowModal)
-    dialog.setMinimumDuration(0)
-    dialog.setValue(0)
-    meshes: list[tuple[RenderMesh, ...]] = []
-    for index, frame in enumerate(timeline.frames):
-        meshes.append(material_meshes(frame.snapshot))
-        dialog.setValue(index + 1)
-    dialog.close()
-    return tuple(meshes)
 
 
 def _mesh_vertices(mesh: RenderMesh) -> np.ndarray:
@@ -458,194 +443,6 @@ class SimulationViewer(QOpenGLWidget):
         return QSize(960, 720)
 
 
-class SimulationPanel(QWidget):
-    """Embeddable simulation page: viewer, tool chooser and time slider."""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self._timeline: SimulationTimeline | None = None
-        self._tool = None
-        self._index = 0
-        self._scene_cache = _SceneCache()
-        self._syncing_slider = False
-        self._playing = False
-        self._material_meshes: tuple[tuple[RenderMesh, ...], ...] | None = None
-
-        self._viewer = SimulationViewer(self)
-        self._demo_combo = QComboBox(self)
-        for job in demo_jobs():
-            self._demo_combo.addItem(job.name, job.key)
-        self._demo_combo.currentIndexChanged.connect(self._on_demo_changed)
-        self._backend_combo = QComboBox(self)
-        self._backend_combo.addItem("Smooth columns (view)", "smooth_columns")
-        self._backend_combo.addItem("Heightfield (verify)", "heightfield")
-        self._backend_combo.currentIndexChanged.connect(self._on_backend_changed)
-        self._tool_combo = QComboBox(self)
-        for tool in demo_tools():
-            self._tool_combo.addItem(
-                f"{tool.name}  ·  {tool.kind} Ø{tool.diameter_mm:g} mm",
-                tool.key,
-            )
-        self._tool_combo.currentIndexChanged.connect(self._on_tool_changed)
-        self._slider = QSlider(Qt.Orientation.Horizontal, self)
-        self._slider.setRange(0, 0)
-        self._slider.valueChanged.connect(self._on_slider)
-        self._play_button = QPushButton("Play", self)
-        self._play_button.clicked.connect(self.play)
-        self._reset_button = QPushButton("Reset", self)
-        self._reset_button.clicked.connect(self.reset)
-        self._path_check = QCheckBox("Toolpath", self)
-        self._path_check.setChecked(True)
-        self._path_check.stateChanged.connect(self._refresh_scene)
-        self._wire_check = QCheckBox("Wireframe", self)
-        self._wire_check.setChecked(False)
-        self._wire_check.stateChanged.connect(self._refresh_scene)
-        self._status = QLabel(self)
-        self._status.setWordWrap(True)
-
-        demo_row = QHBoxLayout()
-        demo_row.addWidget(QLabel("Demo", self))
-        demo_row.addWidget(self._demo_combo, 3)
-        demo_row.addWidget(QLabel("Tool", self))
-        demo_row.addWidget(self._tool_combo, 3)
-        demo_row.addWidget(QLabel("Backend", self))
-        demo_row.addWidget(self._backend_combo, 3)
-        controls = QHBoxLayout()
-        controls.addWidget(self._play_button)
-        controls.addWidget(self._reset_button)
-        controls.addWidget(self._path_check)
-        controls.addWidget(self._wire_check)
-        controls.addWidget(self._slider, 5)
-        layout = QVBoxLayout(self)
-        layout.setContentsMargins(8, 8, 8, 8)
-        layout.addWidget(self._viewer, 1)
-        layout.addLayout(demo_row)
-        layout.addLayout(controls)
-        layout.addWidget(self._status)
-
-        self._timer = QTimer(self)
-        self._timer.setInterval(33)
-        self._timer.timeout.connect(self._tick)
-        self._status.setText("Select the Simulation tab to build the demo timeline.")
-
-    def ensure_loaded(self) -> None:
-        if self._timeline is None:
-            self._load_tool(self._tool_combo.currentData())
-
-    def showEvent(self, event) -> None:  # noqa: ANN001 - Qt override
-        super().showEvent(event)
-        self.ensure_loaded()
-
-    def _load_tool(self, key: str | None) -> None:
-        if not key:
-            return
-        demo_key = self._demo_combo.currentData() or "pocket"
-        backend_name = self._backend_combo.currentData() or "smooth_columns"
-        self._timer.stop()
-        self._playing = False
-        self._play_button.setText("Play")
-        self._status.setText(f"Building timeline for {key}…")
-        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
-        try:
-            timeline, tool = build_demo_timeline(demo_key=demo_key, tool_key=key, backend_name=backend_name)
-        finally:
-            QApplication.restoreOverrideCursor()
-        self._timeline = timeline
-        self._tool = tool
-        self._scene_cache.clear()
-        self._material_meshes = _build_meshes_with_dialog(self, timeline)
-        self._slider.setRange(0, max(0, len(timeline.frames) - 1))
-        self._show_frame(0, fit=True)
-
-    def _show_frame(self, index: int, *, fit: bool = False) -> None:
-        timeline, tool = self._timeline, self._tool
-        if timeline is None or tool is None:
-            return
-        index = max(0, min(index, len(timeline.frames) - 1))
-        self._index = index
-        frame = timeline.frames[index]
-        path_on = self._path_check.isChecked()
-        wire_on = self._wire_check.isChecked()
-
-        precomputed = self._material_meshes[index] if self._material_meshes is not None else None
-
-        def factory() -> RenderScene:
-            return make_scene(
-                frame.snapshot,
-                tool,
-                frame.tip,
-                path_segments=timeline.path_segments if path_on else (),
-                wireframe=wire_on,
-                precomputed_meshes=precomputed,
-            )
-
-        scene = self._scene_cache.get((index, path_on, wire_on), factory)
-        self._viewer.set_scene(scene, fit=fit)
-        self._syncing_slider = True
-        self._slider.setValue(index)
-        self._syncing_slider = False
-        self._status.setText(
-            f"frame {index + 1}/{len(timeline.frames)} · "
-            f"{tool.kind} Ø{tool.diameter_mm:g} mm · "
-            f"tip ({frame.tip[0]:.1f}, {frame.tip[1]:.1f}, {frame.tip[2]:.1f}) · "
-            f"volume {frame.volume_mm3:.0f} mm³"
-        )
-
-    def _refresh_scene(self, _state: int = 0) -> None:
-        self._show_frame(self._index)
-
-    def _on_demo_changed(self, _index: int) -> None:
-        demo_key = self._demo_combo.currentData()
-        if not demo_key:
-            return
-        job = demo_job(demo_key)
-        index = self._tool_combo.findData(job.tool_key)
-        if index >= 0:
-            blocked = self._tool_combo.blockSignals(True)
-            self._tool_combo.setCurrentIndex(index)
-            self._tool_combo.blockSignals(blocked)
-        self._load_tool(self._tool_combo.currentData())
-
-    def _on_backend_changed(self, _index: int) -> None:
-        self._load_tool(self._tool_combo.currentData())
-
-    def _on_tool_changed(self, _index: int) -> None:
-        self._load_tool(self._tool_combo.currentData())
-
-    def _on_slider(self, value: int) -> None:
-        if self._syncing_slider:
-            return
-        self.pause()
-        self._show_frame(value)
-
-    def play(self) -> None:
-        self.ensure_loaded()
-        if self._timeline is None:
-            return
-        if self._index >= len(self._timeline.frames) - 1:
-            self._show_frame(0)
-        self._playing = True
-        self._timer.start()
-        self._play_button.setText("Pause")
-
-    def pause(self) -> None:
-        self._playing = False
-        self._timer.stop()
-        self._play_button.setText("Play")
-
-    def reset(self) -> None:
-        self.pause()
-        self._show_frame(0, fit=True)
-
-    def _tick(self) -> None:
-        if self._timeline is None:
-            return
-        if self._index >= len(self._timeline.frames) - 1:
-            self.pause()
-            return
-        self._show_frame(self._index + 1)
-
-
 class SimulationWindow(QMainWindow):
     """Playback window: play/pause/reset, tool and remaining stock."""
 
@@ -661,9 +458,7 @@ class SimulationWindow(QMainWindow):
         self._timeline = timeline
         self._tool = tool
         self._index = 0
-        self._scene_cache = _SceneCache()
-        self._material_meshes: tuple[tuple[RenderMesh, ...], ...] | None = None
-        self._build_meshes(timeline)
+        self._scene_cache = _SceneCache(maxsize=4)
         self.setWindowTitle("AntCAM RC4 — simulation")
         self.resize(1180, 760)
         self._viewer = SimulationViewer(self)
@@ -688,24 +483,20 @@ class SimulationWindow(QMainWindow):
         self.statusBar().addWidget(self._status, 1)
         self._show_frame(0, fit=True)
 
-    def _build_meshes(self, timeline: SimulationTimeline) -> None:
-        self._material_meshes = _build_meshes_with_dialog(self, timeline)
-
     def _show_frame(self, index: int, *, fit: bool = False) -> None:
         index = max(0, min(index, len(self._timeline.frames) - 1))
         self._index = index
         frame = self._timeline.frames[index]
         wire_on = self._wire_check.isChecked()
-        precomputed = self._material_meshes[index] if self._material_meshes is not None else None
 
         def factory() -> RenderScene:
+            # On demand: an SDF frame is ~800 k triangles, precomputing the whole playback costs gigabytes.
             return make_scene(
                 frame.snapshot,
                 self._tool,
                 frame.tip,
                 path_segments=self._timeline.path_segments,
                 wireframe=wire_on,
-                precomputed_meshes=precomputed,
             )
 
         scene = self._scene_cache.get((index, True, wire_on), factory)
@@ -753,8 +544,6 @@ class SimulationWindow(QMainWindow):
 def run_viewer(timeline: SimulationTimeline, tool, *, wireframe: bool = False) -> int:
     import sys
 
-    from PySide6.QtWidgets import QApplication
-
     app = QApplication.instance() or QApplication(sys.argv)
     window = SimulationWindow(timeline, tool, wireframe=wireframe)
     window.show()
@@ -769,22 +558,32 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--demo", choices=[job.key for job in demo_jobs()], default="pocket")
     parser.add_argument("--tool-diameter", type=float, default=None, help="flat tool diameter (pocket demo)")
     parser.add_argument("--base-cell", type=float, default=10.0)
-    parser.add_argument("--min-cell", type=float, default=0.15)
+    parser.add_argument(
+        "--min-cell",
+        type=float,
+        default=None,
+        help=f"finest cell; defaults to {SDF_PLAYBACK_MM:g} mm on the sdf backend "
+        "(a dense snapshot per frame) and 0,15 mm on the 2.5D ones",
+    )
     parser.add_argument("--stepover", type=float, default=2.0)
     parser.add_argument("--floor", type=float, default=6.0)
     parser.add_argument("--wireframe", action="store_true", help="show the simulation mesh wireframe")
     parser.add_argument(
         "--backend",
-        choices=["smooth_columns", "heightfield"],
-        default="smooth_columns",
-        help="material representation: smooth_columns (view) or heightfield (verification)",
+        choices=["sdf", "smooth_columns", "heightfield"],
+        default="sdf",
+        help="material representation: sdf (3-D verification, the product default), "
+        "smooth_columns (2.5D view) or heightfield (2.5D verification)",
     )
     args = parser.parse_args(argv)
+    # One dense snapshot per frame: the SDF playback resolution has to stay affordable, or 105 frames
+    # of a 0,15 mm field are gigabytes (measured: 3,4 GB before this default).
+    min_cell = args.min_cell if args.min_cell is not None else (SDF_PLAYBACK_MM if args.backend == "sdf" else 0.15)
     timeline, tool = build_demo_timeline(
         demo_key=args.demo,
         tool_diameter_mm=args.tool_diameter if args.demo == "pocket" else None,
         base_cell_mm=args.base_cell,
-        min_cell_mm=args.min_cell,
+        min_cell_mm=min_cell,
         stepover_mm=args.stepover,
         floor_z=args.floor,
         backend_name=args.backend,
@@ -792,4 +591,8 @@ def main(argv: list[str] | None = None) -> int:
     return run_viewer(timeline, tool, wireframe=args.wireframe)
 
 
-__all__ = ["SimulationPanel", "SimulationViewer", "SimulationWindow", "main", "run_viewer"]
+__all__ = ["SimulationViewer", "SimulationWindow", "main", "run_viewer"]
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

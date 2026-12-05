@@ -68,3 +68,29 @@ gli esiti andranno in un ADR successivo.
   mosse 3D fino alla sostituzione della vista; la UI oggi mostra solo job demo a Z costante.
 - Il rendering dell'heightfield (`render.heightfield_to_mesh`) esiste già ma mostra le pareti
   verticali come rampe larghe una cella: è il limite visivo da risolvere con la ricerca.
+
+## Decisione utente (2026-12-05): il playback di prodotto è il motore GPU
+
+Il tab Simulazione di `antcam-rc4` è **`ui/sdf_gpu_viewer.py`** (`SdfGpuPanel`), cioè lo *stesso* codice,
+gli stessi default e la stessa resa di `antcam-sdf-gpu`: carving in compute shader sul volume spazzato,
+sphere tracing per pixel, utensile traslucido, traccia rossa delle collisioni d'assieme. Non esiste un
+secondo motore di playback nel prodotto: il pannello a timeline con marching cubes
+(`simulation_viewer.SimulationPanel`) è stato **rimosso** perché mostrava la stessa scena con un motore
+diverso (mesh opache, opzione wireframe, utensile pieno).
+
+`antcam-sim-view` resta come **confronto 2.5D** (`--backend heightfield|smooth_columns|sdf`, timeline di
+snapshot): serve a paragonare le rappresentazioni, non è il percorso di prodotto.
+
+Conseguenze, dichiarate qui perché cambiano la lettera del §1:
+
+- `smooth_columns` (vista) e `heightfield` (verifica 2.5D) restano **implementati e testati**, e
+  raggiungibili da CLI (`antcam-sim-view --backend smooth_columns|heightfield`) e dall'API: non sono più
+  il percorso del prodotto ma il termine di confronto (il contratto comune li copre ancora tutti).
+- il playback SDF tiene una **snapshot densa per frame**, quindi la risoluzione è fissata a 0,5 mm
+  (`ui/simulation_viewer.py:SDF_PLAYBACK_MM`): 0,8 MB per frame sul job demo, ~10 ms di mesher per
+  frame. A 0,25 mm sarebbero ~6 MB per frame e a 0,15 mm non entrerebbe in memoria.
+- l'obiettivo del §3 (una sola rappresentazione per numeri e occhi) si avvicina: la vista ora è quella
+  che verifica, con il prezzo della densità. Il narrow band (`simulation/banded.py`, `brick_atlas.py`)
+  è la strada per toglierlo quando servirà risoluzione fine in playback.
+
+Provato da `antcam-sim-view` (offscreen) e dai test `tests/test_simulation_panel_backend.py`.

@@ -20,6 +20,7 @@ from antcam_rc4.toolpath.capabilities import (
 )
 from antcam_rc4.toolpath.engagement import EngagementReport, estimate_engagement
 from antcam_rc4.toolpath.finishing import FinishingResult, FinishingSettings, finish_contour
+from antcam_rc4.toolpath.motion import MotionSettings, clearing_moves, finishing_moves, level_depths_mm
 from antcam_rc4.toolpath.ordering import order_loops, sequence_cost
 from antcam_rc4.toolpath.rest import RestMachiningResult, RestRegion, rest_machining, rest_region
 from antcam_rc4.toolpath.trochoidal import TrochoidalResult, TrochoidalSettings, trochoidal_slot
@@ -37,17 +38,21 @@ __all__ = [
     "FeatureAccess",
     "MaterialContext",
     "RestMachiningResult",
+    "MotionSettings",
     "RestRegion",
     "ToolAsset",
     "TrochoidalResult",
     "TrochoidalSettings",
     "clear_area",
+    "clearing_moves",
     "clear_polygon",
     "decide_entry",
     "decide_exit",
     "default_capabilities",
     "estimate_engagement",
     "finish_contour",
+    "finishing_moves",
+    "level_depths_mm",
     "order_loops",
     "rest_machining",
     "rest_region",

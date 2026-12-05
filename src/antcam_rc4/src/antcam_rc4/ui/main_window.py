@@ -7,6 +7,7 @@ from pathlib import Path
 from PySide6.QtCore import QObject, Qt, QThread, Signal, Slot
 from PySide6.QtGui import QAction, QDragEnterEvent, QDropEvent, QKeySequence
 from PySide6.QtWidgets import (
+    QApplication,
     QFileDialog,
     QFormLayout,
     QHeaderView,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
     QProgressBar,
     QSplitter,
     QStackedLayout,
+    QStackedWidget,
     QTabWidget,
     QToolBar,
     QTreeWidget,
@@ -25,11 +27,13 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from antcam_rc4 import preferences
 from antcam_rc4.features.describe import KIND_LABELS, feature_summary
 from antcam_rc4.features.models import FeatureKind, MachiningFeature
 from antcam_rc4.geometry import STEP_SUFFIXES, PartModel
 from antcam_rc4.part import PartAnalysis, analyze_part
-from antcam_rc4.ui.simulation_viewer import SimulationPanel
+from antcam_rc4.ui.sdf_gpu_viewer import SdfGpuPanel
+from antcam_rc4.ui.toolpath_viewer import ToolpathPanel
 from antcam_rc4.ui.viewer import MeshViewer
 
 __all__ = ["MainWindow"]
@@ -80,7 +84,8 @@ class MainWindow(QMainWindow):
         self.resize(1280, 820)
         self.setAcceptDrops(True)
 
-        self._last_dir = Path.home()
+        # Reopen the file dialog where the last STEP came from, even after a restart.
+        self._last_dir = preferences.load().last_step_dir or Path.home()
         self._model: PartModel | None = None
         self._result: PartAnalysis | None = None
         self._thread: QThread | None = None
@@ -112,11 +117,32 @@ class MainWindow(QMainWindow):
         splitter.setStretchFactor(1, 1)
         splitter.setSizes([940, 340])
 
-        self._simulation_page = SimulationPanel(self)
+        # The tab *is* `antcam-sdf-gpu`: same engine, same defaults (compute carving on the GPU,
+        # translucent cutter, holder collision trace). Not a second, mesh-based playback.
+        #
+        # It has no scene of its own: demos are gone from the product. Until a plan exists the tab shows
+        # an empty state, and the panel is built the first time a job arrives.
+        self._simulation_page: SdfGpuPanel | None = None
+        self._simulation_stack = QStackedWidget(self)
+        self._simulation_empty = QLabel(
+            "Nessun percorso da simulare.\nGenera il piano nel tab CAM: le operazioni arriveranno qui.",
+            self,
+        )
+        self._simulation_empty.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self._simulation_stack.addWidget(self._simulation_empty)
+        # The CAM tab generates the path and shows it around the part; the Simulation tab plays it.
+        self._toolpath_page = ToolpathPanel(self)
+        self._toolpath_page.job_ready.connect(self._on_job_ready)
+        self._toolpath_page.operation_changed.connect(self._on_operation_changed)
         self._tabs = QTabWidget(self)
         self._tabs.addTab(splitter, "STEP")
-        self._tabs.addTab(self._simulation_page, "Simulation")
+        self._tabs.addTab(self._toolpath_page, "CAM")
+        self._tabs.addTab(self._simulation_stack, "Simulation")
+        self._tabs.currentChanged.connect(self._on_tab_changed)
         self.setCentralWidget(self._tabs)
+        # Loading a job into the simulation rebuilds its grid: do it when the tab is shown, never on a click
+        # in the CAM tab (where selecting an operation must stay instant).
+        self._pending_job: tuple[object, int] | None = None
 
         self._status = QLabel("Ready — open a STEP file", self)
         self.statusBar().addWidget(self._status, 1)
@@ -236,6 +262,12 @@ class MainWindow(QMainWindow):
         self._simulation_action = QAction("&Simulation demo", self)
         self._simulation_action.triggered.connect(self._show_simulation)
 
+        self._plan_action = QAction("&Pianifica", self)
+        self._plan_action.setShortcut(QKeySequence("Ctrl+P"))
+        self._plan_action.setToolTip("Genera il percorso dalle feature riconosciute e mettilo in simulazione")
+        self._plan_action.setEnabled(False)
+        self._plan_action.triggered.connect(self._plan)
+
     def _build_menus(self) -> None:
         file_menu = self.menuBar().addMenu("&File")
         file_menu.addAction(self._open_action)
@@ -249,6 +281,9 @@ class MainWindow(QMainWindow):
         view_menu.addSeparator()
         view_menu.addAction(self._simulation_action)
 
+        cam_menu = self.menuBar().addMenu("&CAM")
+        cam_menu.addAction(self._plan_action)
+
         help_menu = self.menuBar().addMenu("&Help")
         help_menu.addAction(self._help_action)
 
@@ -261,6 +296,7 @@ class MainWindow(QMainWindow):
         toolbar.addAction(self._fit_action)
         toolbar.addAction(self._reset_action)
         toolbar.addSeparator()
+        toolbar.addAction(self._plan_action)
         toolbar.addAction(self._simulation_action)
         self.addToolBar(toolbar)
 
@@ -289,6 +325,7 @@ class MainWindow(QMainWindow):
             return
 
         self._last_dir = path.parent
+        preferences.remember_step_dir(self._last_dir)
         self._set_busy(True)
         self._status.setText(f"Importing {path.name}…")
 
@@ -331,6 +368,10 @@ class MainWindow(QMainWindow):
             f"{result.feature_count} features in {result.feature_seconds:.2f}s"
         )
         self.setWindowTitle(f"AntCAM RC4 — {model.path.name}")
+        self._pending_job = None
+        self._toolpath_page.set_analysis(result)
+        self._plan_action.setEnabled(True)
+        self._plan_action.setToolTip(f"Genera il percorso di {model.path.name} e mettilo in simulazione")
         self._viewer.setFocus()
 
     @Slot(str)
@@ -356,6 +397,10 @@ class MainWindow(QMainWindow):
 
     def _on_close_model(self) -> None:
         self._model = None
+        self._result = None
+        self._pending_job = None
+        self._toolpath_page.set_analysis(None)
+        self._plan_action.setEnabled(False)
         self._result = None
         self._viewer.clear()
         self._stack.setCurrentWidget(self._placeholder)
@@ -490,8 +535,69 @@ class MainWindow(QMainWindow):
         return Path(path).suffix.lower() in _STEP_SUFFIXES
 
     # ------------------------------------------------------------------ misc
+    def _plan(self) -> None:
+        """Generate the path in the CAM tab; the Simulation tab gets the same job."""
+        if self._result is None or self._model is None:
+            self._status.setText("Carica un STEP prima di pianificare")
+            return
+        self._tabs.setCurrentWidget(self._toolpath_page)
+        job = self._toolpath_page.plan()
+        if job is None:
+            self._status.setText("Pianificazione non riuscita: vedi il messaggio nel tab CAM")
+            return
+        if not job.operations:
+            self._status.setText("Nessuna operazione pianificabile: vedi le decisioni nel tab CAM")
+            return
+        self._status.setText(self._toolpath_page.summary_text)
+
+    def _on_job_ready(self, job) -> None:
+        """The plan produced a job: the Simulation tab plays it, operation by operation."""
+        if not job.operations:
+            return
+        self._pending_job = (job, -1)
+        if self._tabs.currentWidget() is self._simulation_stack:
+            self._flush_pending_job()
+
+    def _on_operation_changed(self, index: int) -> None:
+        """Only remember the choice: the simulation pays for it when the tab is actually shown."""
+        job = self._toolpath_page.job
+        if job is None or not job.operations:
+            return
+        self._pending_job = (job, index)
+        if self._tabs.currentWidget() is self._simulation_stack:
+            self._flush_pending_job()
+        else:
+            self._status.setText(f"Operazione {index + 1} selezionata — apri Simulation per giocarla")
+
+    def _on_tab_changed(self, index: int) -> None:
+        if self._tabs.widget(index) is self._simulation_stack:
+            self._flush_pending_job()
+
+    def _ensure_simulation_page(self, job) -> SdfGpuPanel:
+        """Build the GPU panel on first use: the product never opens with a demo scene loaded."""
+        if self._simulation_page is None:
+            self._simulation_page = SdfGpuPanel.from_job(job, parent=self)
+            self._simulation_stack.addWidget(self._simulation_page)
+            self._simulation_stack.setCurrentWidget(self._simulation_page)
+        return self._simulation_page
+
+    def _flush_pending_job(self) -> None:
+        """Hand the remembered job to the simulation tab, once, with the wait cursor showing."""
+        pending, self._pending_job = self._pending_job, None
+        if pending is None:
+            return
+        job, index = pending
+        page = self._ensure_simulation_page(job)
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+        try:
+            # -1 means "the whole job": play the operations in plan order, one tool each.
+            page.load_job(job, int(index))
+        finally:
+            QApplication.restoreOverrideCursor()
+        self._status.setText(page.status_text)
+
     def _show_simulation(self) -> None:
-        self._tabs.setCurrentWidget(self._simulation_page)
+        self._tabs.setCurrentWidget(self._simulation_stack)
 
     def _show_help(self) -> None:
         QMessageBox.information(

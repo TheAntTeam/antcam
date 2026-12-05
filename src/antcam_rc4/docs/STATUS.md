@@ -22,12 +22,14 @@
 | `kernel/` (Rust, ex SolidCraft) | integrato | ~139k Rust | ~1.060 cargo test, `test_kernel_binding.py` | unico kernel; OpenCascade rimosso (guardia `test_no_opencascade.py`) |
 | `geometry/` | integrato | ~280 | `test_geometry_step.py` | `load_step` → `PartModel` (B-rep + mesh + `tri_face` + spigoli), progresso |
 | `part.py` | integrato | ~60 | `test_part.py` | `analyze_part`: import + feature per body |
-| `ui/` | integrato | ~1.800 | `test_ui_smoke.py` | viewer sul kernel con spigoli B-rep ed evidenziazione feature; tab Simulation su job **demo** |
+| `preferences.py` | testato | ~110 | `test_preferences.py` (5) | preferenze fra un avvio e l'altro (JSON nella config di piattaforma, `ANTCAM_CONFIG` per override): oggi l'ultima cartella da cui è stato aperto uno STEP; cartelle sparite scartate |
+| `ui/toolpath_viewer.py` (tab **CAM**) | integrato | ~450 | `test_toolpath_panel.py` (13) | generazione del percorso (automatica all'import, disattivabile; «Rigenera» esplicito) e vista del path attorno al pezzo con **lo stesso `MeshViewer` del tab STEP** (griglia, triade degli assi, stesse tinte) e la stessa disposizione (pezzo a sinistra, descrizione a destra); operazioni raggruppabili per **tipo di lavoro** o **utensile**, scheda dettagli (Ø, profondità, mosse, mm, rpm/feed con fonte, note) e log delle decisioni; click su un'operazione = ridisegno di sole linee (4-5 ms), il job va al tab Simulation solo quando quello viene mostrato |
+| `ui/` | integrato | ~2.100 | `test_ui_smoke.py`, `test_sdf_gpu_panel.py` | viewer sul kernel con spigoli B-rep ed evidenziazione feature; tab Simulation = **`SdfGpuPanel`**, cioè lo *stesso* motore e gli stessi default di `antcam-sdf-gpu` (carving compute, tracing per pixel, utensile traslucido) |
 | `features/` | integrato | ~2.850 | `test_features.py` (13), `test_part.py` | fori, tasche, slot, contorni, boss, smussi; lista in UI, selezione → facce evidenziate |
-| `toolpath/` | testato | 1.665 | `test_area_clearing.py`, `test_toolpath_phase3.py`, `test_tool_capabilities.py` | primitive 2D (clearing, rest, finishing, trocoidale, ordering); niente Z, niente `Move` |
+| `toolpath/` | testato | ~1.900 | `test_area_clearing.py`, `test_toolpath_phase3.py`, `test_tool_capabilities.py`, `test_motion.py` (7) | primitive 2D (clearing, rest, finishing, trocoidale, ordering) **+ `motion.py`** (fase 5.3): loop → `Move` con step-down, ingresso secondo capability (plunge/rampa lungo il contorno/elica), politica dei rapidi, feed dal calculator; verificato end-to-end con la simulazione; niente Z variabile oltre lo step-down, niente `Move` |
 | `simulation/` — contratti, runner, timeline, render | integrato | — | `test_simulation_*.py`, `test_backend_contract.py` | contratto e rendering dell'unico backend di produzione |
 | `simulation/` — backend `heightfield` | integrato | ~500 | `test_heightfield_backend.py`, `test_backend_contract.py` | **unico backend di prodotto**: verifica + vista (vettorizzato numpy) |
-| `simulation/` — backend `sdf` | testato | ~420 | `test_sdf_backend.py` (12), `test_backend_contract.py` (variante `sdf_narrow_band`) | backend di **verifica 3-D** (ADR-003): sottosquadri, gouge vs pezzo, gambo/portautensile; motore denso o **narrow band** a mattoni (`narrow_band`, soglia 32 M celle) |
+| `simulation/` — backend `sdf` (motore del playback di prodotto) | testato | ~430 | `test_sdf_backend.py` (12), `test_backend_contract.py` (variante `sdf_narrow_band`) | backend di **verifica 3-D** (ADR-003): sottosquadri, gouge vs pezzo, gambo/portautensile; motore denso o **narrow band** a mattoni (`narrow_band`, soglia 32 M celle) |
 | `simulation/experimental/` | prototipo | ~2.600 | `tests/experimental/` (marker `experimental`) | `smooth_columns`, `prism_mesh`, `local_*`, `layered`, `planar`, `swept_tube`; fuori dall'API (usano oggetti Python per-colonna, vietati dalla regola vettorizzato/GPU) |
 | `calculators/` | integrato (CLI) | 1.122 | `test_calculators.py` | `antcam-calc`; non collegato a un planner |
 | `tooling/` | integrato (CLI) | 1.295 | `test_tooling.py` | `antcam-tool`; usura e sostituzione |
@@ -42,12 +44,12 @@
 | `render.sdf_bricks_to_mesh` | testato | ~200 | `test_sdf_backend.py` (`test_rest_map_and_snapshot_*`) | mesher a cluster di mattoni (punto 3): superficie e numero di facce identici al mesher denso, 18 MB invece di 199 MB a 0,05 mm |
 | `simulation/sdf_metrics.py` | testato | ~180 | `test_sdf_metrics.py` (7) | engagement e rest material dal campo SDF (step C3), stessi contratti del backend `heightfield` |
 | `simulation/part_sdf.py` | testato | ~430 | `test_part_sdf.py` (6) | gouge/leftover contro il pezzo di progetto dalla mesh del kernel (step C2): rasterizzato + flood fill + distance transform; rasterizzazione a ottree (step D, shell identica alla esaustiva) |
-| `ui/sdf_viewer.py` (`antcam-sdf-view`) | integrato | ~380 | smoke | mesh marching cubes dall'SDF (raster) |
+| `ui/sdf_viewer.py` (`antcam-sdf-view`) | integrato | ~380 | smoke | mesh marching cubes dall'SDF: **fallback dichiarato** senza GL ≥ 4.3 (`PLAN_SDF_NEXT.md`, rischi) |
 | `ui/sdf_gpu_viewer.py` — narrow band (`--bricks`) | integrato | ~760 | `tools/sdf_brick_parity.py` (0,0003 mm), `tools/sdf_brick_gpu.py` (0,0003 mm + saturazione) | vista GPU del campo a mattoni: **M2** atlas statico (immagini 2D), **M3** carving GPU con allocatore atomico, **M4** rilascio dei mattoni svuotati (free-list, `u_air_bound`); sonde `u_debug` 9–14 per la diagnosi; **M5** risoluzione scelta dal budget (`--brick-budget-mb`), **M6** CLI e misure (0,2 ms/frame a 0,2 mm) |
-| `ui/sdf_gpu_viewer.py` (`antcam-sdf-gpu`) | integrato | ~700 | `tools/sdf_parity.py`, `tools/sdf_engine_bench.py` | **SDF su GPU**: carving del volume spazzato in compute shader (flat/ball/bull/vbit/drill) + rendering per-pixel; modalità debug per parità, iterazioni e quote di superficie |
-| Job / Stock / WCS / Machine | assente | | | fase 5 |
-| Planner (feature → operazioni) | assente | | | fase 5 |
-| Motion layer (loop 2D → `Move`) | assente | | | fase 5 |
+| `ui/sdf_gpu_viewer.py` (`antcam-sdf-gpu`, `SdfGpuPanel`/`SdfGpuWindow`) | integrato | ~900 | `tools/sdf_parity.py`, `tools/sdf_engine_bench.py` | **SDF su GPU**: carving del volume spazzato in compute shader (flat/ball/bull/vbit/drill) + rendering per-pixel; modalità debug per parità, iterazioni e quote di superficie |
+| Job / Stock / WCS / Machine | parziale | ~90 | `test_planner.py` | `planner.Job` (parte, stock da bbox, operazioni, decisioni, fingerprint, JSON); **WCS, macchina, sovrametalli ancora no** |
+| Planner (feature → operazioni) | **v0 fatto, con gap dichiarati** | ~350 | `test_planner.py` (6) | fori → elica (o punta se in catalogo), tasche → `clear_area`, contorno → profilatura passante con utensile scelto per sporgenza; ogni operazione entra dalla **propria faccia** (non dal piano pezzo) e il piano di sicurezza resta a livello stock; stock = bbox + 6 mm su X/Y (due raggi della fresa da profilo, altrimenti il contorno non ha materiale e l'utensile esce dallo stock); contorni passanti **offset verso l'esterno** di un raggio (prima tagliavano dentro il pezzo); **utensile scelto per foro** = il più largo ≤ 70 % del Ø del foro con lo stickout più corto che arriva in fondo (catalogo: Ø3.175/Ø6, anche long-reach 22/28 mm), quindi il foro Ø24×18 ora si lavora invece di essere saltato; **elica di ingresso dimensionata dal foro** (raggio = raggio foro − raggio utensile, orbita tangente interna) invece di metà del diametro utensile, che faceva uscire la fresa dal foro; **contorni a passate di 0,5 Ø** con rampa per livello (prima una passata unica da 18 mm, che sembrava una scala a 3 gradini) e **rientro sul tratto della rampa**: la rampa arriva al livello solo alla fine, quindi quello stesso tratto viene ripassato al livello (senza, restava una pellicola 0,3–2,6 mm sull'impronta); rapido fino a **0,5 mm sopra** la superficie e poi advancement in taglio; decisioni registrate per ogni scelta e ogni rinuncia. **Gap noti**: nessuna sgrossatura/facing (fori e tasche sotto il piano pezzo restano coperti di materiale: il piano lo scrive in `decisions`, il simulatore segnala i rapidi) e nessuna regola che imponga un utensile più piccolo del foro (un Ø3.175 elicoidale su un foro Ø3.175 sovra-asporta) |
+| Motion layer (loop 2D → `Move`) | **fatto** | ~230 | `test_motion.py` (7) | `toolpath/motion.py`: step-down, ingresso secondo capability, ramp lungo il contorno, politica dei rapidi, feed dal calculator |
 | Validazione / gate | assente | | | fase 5 |
 | Post-processor / G-code | assente | | | fase 5 |
 | AI decision layer | assente | | | roadmap D |
@@ -112,3 +114,128 @@
 | 3 — Kernel unico, rimozione OCP | completata |
 | 4 — Consolidamento simulazione | completata (ADR-002) |
 | 5 — Walking skeleton end-to-end | da fare |
+
+## Verifica del job intero (2026-12-06)
+
+`simulation/job_runner.run_sequence` verifica un piano su **un solo stock**, operazione per operazione,
+ognuna col proprio utensile. Sul flange: foro 0 → 827 mm³, fori 1-3 → **0 mm³**, contorno → 37 380 mm³,
+1 collisione per foro (`rapid_through_material`). I fori sotto la faccia della piastra non sono asportabili
+perché sopra di loro restano 13 mm di stock che nessuna operazione rimuove: manca la **sgrossatura/facing**
+(19 `face_planar` saltate). È la stessa causa per cui il CAM salta molte lavorazioni e per cui il
+simulatore non "vede" quei percorsi: la strategia di svuotamento è il prossimo passo.
+
+### Rampe nella simulazione (2026-12-06)
+
+La primitiva dell'SDF è una spazzata *orizzontale* abbassata a una quota: una rampa che avanza e
+scende insieme può solo essere una scala. `segment_array` divideva per lunghezza (1 mm), quindi una
+rampa da 3 mm in 17 mm usciva come gradini di 0,13–0,18 mm, visibili come righe sulla parete. Ora
+divide **anche per profondità** (`DEPTH_TOLERANCE_MM = 0.02`): nessun gradino oltre 2 centesimi, costo
++40 % di stamp sul contorno (2 556 → 3 660). L'heightfield non aveva il problema: campiona la mossa
+lungo il percorso a 0,25 mm con la quota interpolata.
+
+Restano visibili, perché **fisici**, i gradoni di passata (0,5 Ø = 3 mm) e i **blocchi agli angoli dello
+stock**: un profilo non può svuotare l'angolo vivo di un grezzo rettangolare intorno a un pezzo con
+angoli raccordati. Serve la sgrossatura (le 19 `face_planar` saltate).
+
+### Ordine di caricamento della carve (2026-12-06)
+
+`carve_to` carvava subito anche quando il cambio utensile (o il cambio scena) era ancora in coda per il
+paint: gli stamp nuovi non erano ancora sulla GPU, quindi si carvava **il path precedente**, e il paint
+successivo azzerava il contatore. Effetto: la prima passata dopo un cambio utensile andava persa, e
+un'operazione poteva sparire o restare a metà (il "mezzo foro" con la mezzaluna di materiale). Ora
+`carve_to` mette la richiesta in `_pending_target` se c'è un caricamento in attesa, e il paint la esegue
+dopo aver caricato gli stamp; il flag del cambio utensile non azzera più la richiesta.
+
+### Prestazioni del simulatore: la regressione vera (2026-12-06)
+
+La regressione era in `SdfGpuPanel._carve_job_to`: a ogni frame il ciclo **ripartiva dall'operazione 0**,
+richiamava `set_tool` per ogni operazione già passata (che azzera il contatore) e la **ricarvava da capo**.
+Il costo cresceva con l'avanzare della riproduzione: verso la fine ogni frame rifaceva ~10 000 stamp.
+
+Ora il percorso è **incrementale**: si carva solo il delta fra posizione corrente e target, con
+`_stage_start` che tiene l'offset dell'operazione in corso e `_advance_stage()` come unico punto che cambia
+utensile. Misure (stesso job, fallback CPU, 11 353 stamp, 203 frame):
+
+| | prima | ora |
+|---|---|---|
+| job completo | 15 399 ms (76 ms/frame) | **1 713 ms (8,4 ms/frame)** |
+| ultimi 10 frame | ~10× il primo (rifacevano il prefisso) | 8,3 ms (come il primo, 12,2 ms) |
+| salto a un'operazione | 76 ms | 127 ms (replay del prefisso, una volta) |
+
+Ritirate anche le due modifiche precedenti che pesavano: `segment_array` è tornata alla divisione per
+**lunghezza** (niente chunking per profondità) e il `flush_carve()` a ogni tick è stato rimosso (il
+caricamento è inline in `set_tool`, un context switch per operazione).
+
+### Rampe nella simulazione (2026-12-06)
+
+La primitiva dell'SDF è una spazzata *orizzontale* abbassata a una quota: una rampa che avanza e
+scende insieme può solo essere una scala. `segment_array` divideva per lunghezza (1 mm), quindi una
+rampa da 3 mm in 17 mm usciva come gradini di 0,13–0,18 mm, visibili come righe sulla parete. Ora
+divide **anche per profondità** (`DEPTH_TOLERANCE_MM = 0.02`): nessun gradino oltre 2 centesimi, costo
++40 % di stamp sul contorno (2 556 → 3 660). L'heightfield non aveva il problema: campiona la mossa
+lungo il percorso a 0,25 mm con la quota interpolata.
+
+Restano visibili, perché **fisici**, i gradoni di passata (0,5 Ø = 3 mm) e i **blocchi agli angoli dello
+stock**: un profilo non può svuotare l'angolo vivo di un grezzo rettangolare intorno a un pezzo con
+angoli raccordati. Serve la sgrossatura (le 19 `face_planar` saltate).
+
+### Ordine di caricamento della carve (2026-12-06)
+
+`carve_to` carvava subito anche quando il cambio utensile (o il cambio scena) era ancora in coda per il
+paint: gli stamp nuovi non erano ancora sulla GPU, quindi si carvava **il path precedente**, e il paint
+successivo azzerava il contatore. Effetto: la prima passata dopo un cambio utensile andava persa, e
+un'operazione poteva sparire o restare a metà (il "mezzo foro" con la mezzaluna di materiale). Ora
+`carve_to` mette la richiesta in `_pending_target` se c'è un caricamento in attesa, e il paint la esegue
+dopo aver caricato gli stamp; il flag del cambio utensile non azzera più la richiesta.
+
+### Prestazioni del simulatore: ripristinate (2026-12-06)
+
+Due modifiche mie avevano moltiplicato il lavoro del motore, e sono state ritirate:
+
+1. `segment_array` divideva i tratti **anche per profondità** (tolleranza 0,02 → 0,05 mm): riportata alla
+   versione di HEAD, divisione **per lunghezza soltanto**. Una rampa torna a essere una scala con gradini
+   di 0,13–0,18 mm: è il prezzo per non moltiplicare gli stamp.
+2. `flush_carve()` a ogni tick e a ogni operazione: rimosso dal percorso caldo. Il caricamento avviene
+   **inline in `set_tool`** (un solo context switch per operazione, e la carve in coda viene applicata
+   *prima* di cambiare gli stamp, così non si perde né si carva con il path sbagliato).
+
+Costo misurato qui (fallback CPU, `gpu_carve=False`): job completo 11 353 stamp in 203 frame, 76 ms/frame
+(737 stamp/s); salto a un'operazione con replay del prefisso: 76 ms. Su GPU lo stesso job è nell'ordine
+dei decimi di secondo. Il pannello ora dichiara **il motore attivo** in barra di stato (`motore GPU` /
+`motore CPU (fallback)`) così il dato è visibile.
+
+Resta della correzione sul foro: la chiusura dell'ingresso (overlap di un'orbita dopo l'elica, `ramp_length`
+dopo la rampa) — costa ~14 % di stamp e toglie il cuneo di materiale all'ingresso del foro.
+### Rampe nella simulazione (2026-12-06)
+
+La primitiva dell'SDF è una spazzata *orizzontale* abbassata a una quota: una rampa che avanza e
+scende insieme può solo essere una scala. `segment_array` divideva per lunghezza (1 mm), quindi una
+rampa da 3 mm in 17 mm usciva come gradini di 0,13–0,18 mm, visibili come righe sulla parete. Ora
+divide **anche per profondità** (`DEPTH_TOLERANCE_MM = 0.02`): nessun gradino oltre 2 centesimi, costo
++40 % di stamp sul contorno (2 556 → 3 660). L'heightfield non aveva il problema: campiona la mossa
+lungo il percorso a 0,25 mm con la quota interpolata.
+
+Restano visibili, perché **fisici**, i gradoni di passata (0,5 Ø = 3 mm) e i **blocchi agli angoli dello
+stock**: un profilo non può svuotare l'angolo vivo di un grezzo rettangolare intorno a un pezzo con
+angoli raccordati. Serve la sgrossatura (le 19 `face_planar` saltate).
+
+### Ordine di caricamento della carve (2026-12-06)
+
+`carve_to` carvava subito anche quando il cambio utensile (o il cambio scena) era ancora in coda per il
+paint: gli stamp nuovi non erano ancora sulla GPU, quindi si carvava **il path precedente**, e il paint
+successivo azzerava il contatore. Effetto: la prima passata dopo un cambio utensile andava persa, e
+un'operazione poteva sparire o restare a metà (il "mezzo foro" con la mezzaluna di materiale). Ora
+`carve_to` mette la richiesta in `_pending_target` se c'è un caricamento in attesa, e il paint la esegue
+dopo aver caricato gli stamp; il flag del cambio utensile non azzera più la richiesta.
+
+### Regressione di prestazioni e chiusura dell'ingresso (2026-12-06)
+
+Il `flush_carve()` a ogni tick rallentava la riproduzione: ora si applica **una volta sola, prima di
+cambiare utensile** (dentro un'operazione la coda cresce soltanto, quindi un flush per operazione basta).
+La tolleranza di profondità dello `segment_array` passa da 0,02 a **0,05 mm** (20 volte sotto la griglia):
+il job intero è tornato a 12 217 stamp (era 16 070), costruzione 0,02 s.
+
+La chiusura dell'ingresso vale anche per **eliche**: dopo l'elica e il giro, il percorso ripassa alla quota
+un arco pari a un'orbita intera (`overlap_length = 2πr`). La rampa lo faceva già; senza, l'ingresso del
+foro lasciava un cuneo a profondità intermedie. Misure: 0 celle residue nell'impronta del contorno, 0
+dentro ogni foro.

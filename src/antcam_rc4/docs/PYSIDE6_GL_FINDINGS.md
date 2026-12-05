@@ -27,16 +27,12 @@
 - Vertex/fragment shader GLSL 330 core con `layout(location=0) in vec2 a_ij` + `bindAttributeLocation`
   funzionano (verificato con un triangolo minimo).
 
-## Stato del viewer GPU (`ui/gpu_heightfield_viewer.py`, entry `antcam-gpu-view`)
+## Viewer GPU 2.5D (`antcam-gpu-view`) — **rimosso**
 
-**FUNZIONANTE** (dopo il pin a PySide6 6.8.3). Bug residui risolti:
-- `setUniformValue(location, float)` per gli uniform scalari genera `GL_INVALID_OPERATION` → usare
-  `setUniformValue1f(location, value)` (PySide6, entrambe le versioni).
-- la mesh statica andava costruita con `np.stack` (vertci per cella interleaved) e non
-  `np.concatenate` (che raggruppava i vertici collineari → triangoli degeneri → superficie quasi vuota).
-
-Nota: `glGenTextures`/`glDrawElements` restano rotti anche in 6.8.3 (stessi binding PySide6): si usano
-`QOpenGLTexture` (che genera la texture internamente) e `glDrawArrays` su mesh espanse.
+L'esperimento 2.5D analitico per pixel (`ui/gpu_heightfield_viewer.py`) è stato rimosso: era solo 2.5D
+(niente volume, niente verifica) e il suo unico vantaggio — bordi lisci a risoluzione schermo — è
+coperto dallo sphere tracing di `antcam-sdf-gpu`. I due bug che aveva lasciato (mesh degeneri con
+`np.concatenate`, `setUniformValue` scalare) sono registrati qui sotto insieme a tutti gli altri.
 
 ## Stato precedente (risolto)
 Implementato: mesh statica (indici di cella espansi), texture R16F, displacement z nel vertex shader,

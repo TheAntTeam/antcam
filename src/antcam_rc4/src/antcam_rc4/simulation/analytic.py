@@ -5,9 +5,9 @@ the distance to each move's swept segment and applying the tool's analytic botto
 the representation used by image-space / per-pixel CAM viewers: smooth curved edges at any
 resolution, no stair-stepping, and it maps directly to a GPU fragment shader.
 
-The GPU viewer (`ui/gpu_heightfield_viewer.py`) uploads the packed moves to a texture and evaluates
-this same function in the fragment shader; :func:`surface_z` is the vectorized CPU reference used by
-the tests.
+The 2.5D per-pixel viewer that used it (`antcam-gpu-view`) has been removed — the 3-D SDF engine
+replaced it — so what is left is the vectorized CPU reference, :func:`surface_z`, kept because it is the
+exact statement of what "2.5D analytic surface" means and it is what a fragment shader would evaluate.
 """
 
 from __future__ import annotations

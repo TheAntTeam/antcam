@@ -141,6 +141,19 @@ class SdfSnapshot:
     warnings: tuple[str, ...] = ()
     grid: Any = None
 
+    @property
+    def element_count(self) -> int:
+        """Cells of the field: the SDF's "elements", what the other snapshots report as cell count.
+
+        `render.make_scene` asks every snapshot for it; without it the product's playback panel could
+        not draw an SDF snapshot at all (the dense grid used to be reachable only through its viewer).
+        """
+        if self.values is not None:
+            return int(self.values.size)
+        if self.grid is not None:
+            return int(self.grid.nx * self.grid.ny * self.grid.nz)
+        return 0
+
     def render_meshes(self):
         from antcam_rc4.simulation.render import sdf_bricks_to_mesh, sdf_values_to_mesh
 
@@ -420,6 +433,14 @@ class SdfBackend:
                 )
         issues.extend(self._assembly_checks(move, move_index))
         return tuple(issues)
+
+    def volume_mm3(self) -> float:
+        """Remaining material volume: the negative cells of the field.
+
+        Part of the timeline's interface (`SimulationTimeline.build` asks every backend for it), and the
+        natural public twin of the internal `_volume` the removal deltas already use.
+        """
+        return self._volume()
 
     def fingerprint(self) -> str:
         digest = hashlib.sha256()

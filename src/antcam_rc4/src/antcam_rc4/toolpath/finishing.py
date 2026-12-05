@@ -39,6 +39,9 @@ class FinishingSettings:
     helix_pocket_radius_mm: float | None = None
     feature_kind: str = "profile"
     closed_pocket: bool = True
+    outside_profile: bool = False
+    """The tool runs *outside* the silhouette (an outer profile on the stock edge) instead of inside a
+    closed region. Without this the loop would be offset inward and cut the part itself."""
     simplify_tolerance_mm: float = 0.01
     quad_segs: int = 16
 
@@ -148,8 +151,13 @@ def finish_contour(
         warnings.append("outer region was invalid and has been repaired with buffer(0)")
 
     offset_mm = tool.radius_mm + settings.stock_allowance_mm
-    finish_region = outer_poly.buffer(-offset_mm, quad_segs=settings.quad_segs, join_style=2)
-    if holes:
+    if settings.outside_profile:
+        # The tool's centre must stay one radius *outside* the silhouette: buffering outward, not inward.
+        finish_region = outer_poly.buffer(offset_mm, quad_segs=settings.quad_segs, join_style=2)
+        assumptions.append("Outside profile: the path is the silhouette offset outward by the tool radius.")
+    else:
+        finish_region = outer_poly.buffer(-offset_mm, quad_segs=settings.quad_segs, join_style=2)
+    if holes and not settings.outside_profile:
         from shapely.ops import unary_union
 
         island_clear = unary_union(
@@ -164,7 +172,9 @@ def finish_contour(
     loops: list[ClearingLoop] = []
     if not finish_region.is_empty:
         for polygon in _polygons(finish_region):
-            oriented = orient(polygon, sign=1.0)
+            # Climb milling: the part stays on the same side of the cut. Inside a region the tool walks
+            # counter-clockwise around it; outside a part it must walk clockwise.
+            oriented = orient(polygon, sign=-1.0 if settings.outside_profile else 1.0)
             if settings.simplify_tolerance_mm > 0.0:
                 oriented = oriented.simplify(settings.simplify_tolerance_mm, preserve_topology=True)
             exterior = _ring_points(oriented.exterior)
