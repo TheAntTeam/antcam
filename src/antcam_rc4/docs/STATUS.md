@@ -3,7 +3,7 @@
 > **Unica fonte per lo stato dei moduli.** Aggiornala nello stesso commit che cambia lo stato.
 > Visione e direttive: `CAM_VISION_REPORT.md`. Piano corrente: `PLAN_RC4_STABILIZATION.md`.
 >
-> Ultimo aggiornamento: 2026-12-05 (fase 4 + Fase B step 0/0b; smooth_columns spostato in experimental).
+> Ultimo aggiornamento: 2026-12-05 (SDF GPU: profili completati, corpo utensile illimitato, benchmark §Step B).
 
 ## Livelli di maturità
 
@@ -31,9 +31,9 @@
 | `calculators/` | integrato (CLI) | 1.122 | `test_calculators.py` | `antcam-calc`; non collegato a un planner |
 | `tooling/` | integrato (CLI) | 1.295 | `test_tooling.py` | `antcam-tool`; usura e sostituzione |
 | `knowledge/` | integrato (CLI) | 978 | `test_knowledge.py` | `antcam-kb`, SQLite FTS5 |
-| `simulation/sdf3d.py` | testato | ~190 | `test_sdf3d.py` | motore SDF 3D (box + utensile, CSG), snapshot di lavorazione |
+| `simulation/sdf3d.py` | testato | ~200 | `test_sdf3d.py` (8) | motore SDF 3D (box + utensile, CSG), volume spazzato, snapshot di lavorazione |
 | `ui/sdf_viewer.py` (`antcam-sdf-view`) | integrato | ~380 | smoke | mesh marching cubes dall'SDF (raster) |
-| `ui/sdf_gpu_viewer.py` (`antcam-sdf-gpu`) | integrato | ~620 | `tools/sdf_parity.py` | **SDF su GPU**: carving del volume spazzato in compute shader (flat/ball/bull/vbit/drill) + rendering per-pixel |
+| `ui/sdf_gpu_viewer.py` (`antcam-sdf-gpu`) | integrato | ~700 | `tools/sdf_parity.py`, `tools/sdf_engine_bench.py` | **SDF su GPU**: carving del volume spazzato in compute shader (flat/ball/bull/vbit/drill) + rendering per-pixel; modalità debug per parità, iterazioni e quote di superficie |
 | Job / Stock / WCS / Machine | assente | | | fase 5 |
 | Planner (feature → operazioni) | assente | | | fase 5 |
 | Motion layer (loop 2D → `Move`) | assente | | | fase 5 |
@@ -47,14 +47,18 @@
 |---|---|
 | `ruff check` / `ruff format --check` | verde |
 | `ty check` (src, tests, tools) | verde |
-| `pytest` | 150 passati + 1 xfail documentato (24 `experimental`) |
+| `pytest` | 170 passati (24 con marker `experimental`) |
 | `cargo test` kernel + geom | ~1.060 passati (~10 min) |
 | CI | `ci.yml` (ruff, ty, pytest), `kernel.yml` (cargo test su modifiche al kernel) |
 
 ## Follow-up noti
 
-- Motore SDF: **profili flat/ball/bull/V-bit/drill completati** (parità CPU↔GPU < 0,05 mm, vedi
-  `PLAN_SDF_NEXT.md` §1.4). Prossimi: gouge, rest, collisioni portautensile, backend `sdf` + ADR-003.
+- Motore SDF: **Step A e B completati** — profili flat/ball/bull/V-bit/drill con parità CPU↔GPU
+  < 0,05 mm, volume spazzato esatto, corpo utensile illimitato verso l'alto (niente più "coperchio"
+  nelle tasche profonde), valutazione quantitativa in `reports/simulation/SDF_ENGINE_BENCH.md`
+  (errore iso-superficie ≤ 0,5 voxel, 6,5–8,1 campioni/pixel, 0,5–0,6 ms/frame fino a 60 M voxel).
+  Prossimi: Step C — collisioni portautensile, gouge vs pezzo, engagement/rest, backend `sdf` +
+  ADR-003.
 
 
 - **Densità mesh** del mesher kernel su cilindri e piani (es. cilindro 48k triangoli contro 1,4k di OCP):

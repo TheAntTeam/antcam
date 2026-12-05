@@ -82,14 +82,18 @@ def _profile_sdf(radial: np.ndarray, dz: np.ndarray, tool: RevolvedToolProfile) 
         return _combine(radial - radius, above)
 
     if tool.kind == "ball":
-        return _combine(np.sqrt(radial**2 + (dz - radius) ** 2) - radius, above)
+        ball = _combine(np.sqrt(radial**2 + (dz - radius) ** 2) - radius, above)
+        # Above the equator the cutter is the shank: same radius, so the removal volume is unbounded.
+        shank = _combine(radial - radius, radius - dz)
+        return np.minimum(ball, shank)
 
     if tool.kind == "bull":
         corner = float(tool.corner_radius_mm)
         flat_radius = max(0.0, radius - corner)
         bottom = _combine(radial - flat_radius, above)
         torus = np.sqrt((radial - flat_radius) ** 2 + (dz - corner) ** 2) - corner
-        return np.minimum(bottom, _combine(torus, above))
+        shank = _combine(radial - radius, corner - dz)
+        return np.minimum(np.minimum(bottom, _combine(torus, above)), shank)
 
     if tool.kind in {"vbit", "drill"}:
         half_angle = (
@@ -101,9 +105,10 @@ def _profile_sdf(radial: np.ndarray, dz: np.ndarray, tool: RevolvedToolProfile) 
         cone_part = _combine(cone, above)
         if tool.kind == "vbit":
             return cone_part
-        # A drill has a cylindrical body above the conical point: cap the cone at the shank radius.
+        # A drill has a cylindrical body above the conical point: cap the cone at the shank radius and
+        # continue upward with that same cylinder, so a deep hole has no lid either.
         height = (radius - tip_radius) / k if k > 0.0 else 0.0
-        body = _combine(_combine(radial - radius, -dz), height - dz)
+        body = _combine(radial - radius, height - dz)
         return np.minimum(_combine(cone_part, dz - height), body)
 
     raise ValueError(f"unsupported tool kind: {tool.kind!r}")

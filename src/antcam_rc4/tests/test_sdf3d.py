@@ -95,6 +95,33 @@ def test_tool_sdf_zero_level_matches_the_profile() -> None:
             assert abs(got - want) < 5e-3, f"{tool.kind} r={offset}: {got:.4f} != {want:.4f}"
 
 
+def test_removed_volume_is_unbounded_above_the_tool_body() -> None:
+    """A pocket deeper than the tool body must not keep a lid of material above it.
+
+    The removal volume of the ball, bull and drill cutters was the sphere / torus / capped cylinder
+    alone, so everything above it survived: for a bull Ø6 r1.5 that is 3 mm above the floor, and for
+    a drill Ø6 118° less than 1 mm above the point.
+    """
+    radius = 3.0
+    tools = [
+        RevolvedToolProfile("ball", 2 * radius),
+        RevolvedToolProfile("bull", 2 * radius, corner_radius_mm=1.5),
+        RevolvedToolProfile("drill", 2 * radius, drill_point_angle_deg=118.0),
+    ]
+    for tool in tools:
+        for offset in (0.0, 0.9 * radius):
+            x = np.array([offset])
+            zero = np.zeros(1)
+            above = float(tool_sdf(x, zero, np.array([10.0]), tool, 0.0, 0.0, 0.0, 10.0)[0])
+            assert above < 0.0, f"{tool.kind}: material left 10 mm above the tip at r={offset}"
+            # Above the profile only the shank bounds the volume: the distance is to its wall.
+            assert abs(above + (radius - offset)) < 1e-9, f"{tool.kind} r={offset}: {above:.6f}"
+        outside = float(
+            tool_sdf(np.array([1.05 * radius]), np.zeros(1), np.array([10.0]), tool, 0.0, 0.0, 0.0, 10.0)[0]
+        )
+        assert outside > 0.0, f"{tool.kind}: shank wider than the tool radius"
+
+
 def test_tool_sdf_is_negative_inside_and_positive_outside() -> None:
     tool = RevolvedToolProfile("ball", 6.0)
     inside = float(tool_sdf(np.array([10.0]), np.array([10.0]), np.array([7.5]), tool, 10.0, 10.0, 7.0, 10.0)[0])
@@ -102,7 +129,8 @@ def test_tool_sdf_is_negative_inside_and_positive_outside() -> None:
     above = float(tool_sdf(np.array([10.0]), np.array([10.0]), np.array([14.0]), tool, 10.0, 10.0, 7.0, 10.0)[0])
     assert inside < 0.0
     assert outside > 0.0
-    assert above > 0.0
+    # 4 mm above the tip the sphere is over, but the shank (same radius) still removes material there.
+    assert above < 0.0
 
 
 def test_segment_array_splits_moves_and_keeps_the_deepest_tip() -> None:

@@ -10,7 +10,7 @@ Stato dei moduli: **[STATUS.md](STATUS.md)**.
 | [ADR-001-solidcraft-kernel.md](ADR-001-solidcraft-kernel.md) | kernel geometrico unico, rimozione OCP (attuato) |
 | [ADR-002-simulation-backends.md](ADR-002-simulation-backends.md) | backend di simulazione: heightfield = verifica, smooth_columns = vista |
 | [PLAN_GPU_SDF.md](PLAN_GPU_SDF.md) | analisi del costo per frame e piano di porting su GPU (applicato) |
-| [PLAN_SDF_NEXT.md](PLAN_SDF_NEXT.md) | prossimi step: profili utensile nel compute, verifica CAM (gouge/rest/collisioni), ADR-003 |
+| [PLAN_SDF_NEXT.md](PLAN_SDF_NEXT.md) | SDF su GPU: Step A/B fatti (profili, corpo utensile, benchmark), poi verifica CAM (gouge/rest/collisioni), ADR-003 |
 | [PYSIDE6_GL_FINDINGS.md](PYSIDE6_GL_FINDINGS.md) | bug del binding OpenGL di PySide6 e workaround |
 | [RESEARCH_SIMULATION.md](RESEARCH_SIMULATION.md) | ricerca: simulazione realistica e leggera (dexel, voxel gerarchici, LOD, rendering heightfield) |
 | [TOOLPATH_ENGINE_PRINCIPLES.md](TOOLPATH_ENGINE_PRINCIPLES.md) | motore toolpath clean-room, principi |
@@ -47,6 +47,8 @@ al `.md`.
 **Simulazione** — base di ADR-002:
 
 - [BACKEND_BENCH](reports/simulation/BACKEND_BENCH.md): confronto dei backend su 5 job;
+- [SDF_ENGINE_BENCH](reports/simulation/SDF_ENGINE_BENCH.md): motore SDF su GPU — scalabilità,
+  errore dell'iso-superficie, costo dello sphere tracing, robustezza (`tools/sdf_engine_bench.py`);
 - vista heightfield (Fase A): [HEIGHTFIELD_VIEW](reports/simulation/HEIGHTFIELD_VIEW.md);
 - demo dei backend di produzione: [SIMULATION_DEMO](reports/simulation/SIMULATION_DEMO.md),
   [SIMULATION_SMOOTH_DEMO](reports/simulation/SIMULATION_SMOOTH_DEMO.md),

@@ -101,13 +101,19 @@ float profile_sdf(float radial, float dz) {
 
     if (u_kind == 0) return combine(radial - u_tool_r, above);
 
-    if (u_kind == 1) return combine(length(vec2(radial, dz - u_tool_r)) - u_tool_r, above);
+    if (u_kind == 1) {
+        float ball = combine(length(vec2(radial, dz - u_tool_r)) - u_tool_r, above);
+        // Above the equator the cutter is the shank: same radius, removal unbounded upward.
+        float shank = combine(radial - u_tool_r, u_tool_r - dz);
+        return min(ball, shank);
+    }
 
     if (u_kind == 2) {
         float flat_radius = max(0.0, u_tool_r - u_tool_a);
         float bottom = combine(radial - flat_radius, above);
         float torus = length(vec2(radial - flat_radius, dz - u_tool_a)) - u_tool_a;
-        return min(bottom, combine(torus, above));
+        float shank = combine(radial - u_tool_r, u_tool_a - dz);
+        return min(min(bottom, combine(torus, above)), shank);
     }
 
     // vbit / drill: cone with a (possibly flat) tip
@@ -115,9 +121,9 @@ float profile_sdf(float radial, float dz) {
     float cone = (radial - tip_radius - u_tool_b * dz) / sqrt(1.0 + u_tool_b * u_tool_b);
     float cone_part = combine(cone, above);
     if (u_kind == 3) return cone_part;
-    // drill: cylindrical body above the conical point
+    // drill: cylindrical shank above the conical point (continues upward without bound)
     float height = (u_tool_r - tip_radius) / max(u_tool_b, 1e-6);
-    float body = combine(combine(radial - u_tool_r, -dz), height - dz);
+    float body = combine(radial - u_tool_r, height - dz);
     cone_part = combine(cone_part, dz - height);
     return min(cone_part, body);
 }
@@ -176,7 +182,23 @@ uniform vec3 u_stock_min;
 uniform vec3 u_stock_max;
 uniform int u_debug;
 uniform vec3 u_probe;
+uniform vec3 u_probe_du;
+uniform vec3 u_probe_dv;
 out vec4 frag_color;
+
+// Probe point of this pixel: a single point (du = dv = 0) or a batch, where the probe address
+// advances with the pixel index (used by the benchmark tool to sample thousands of points at once).
+// gl_FragCoord is a half-integer pixel centre, so the index is `gl_FragCoord - 0.5`.
+vec3 probe_point() {
+    return u_probe + u_probe_du * (gl_FragCoord.x - 0.5) + u_probe_dv * (gl_FragCoord.y - 0.5);
+}
+
+// 16-bit fixed-point encoding of a signed distance in [-40, 40] mm, split over two channels.
+vec4 encode_dist(float value) {
+    float v = clamp(value / 40.0 + 0.5, 0.0, 1.0);
+    float x = v * 255.0;
+    return vec4(floor(x) / 255.0, x - floor(x), 0.0, 1.0);
+}
 
 float texel_sdf(ivec3 c) {
     ivec3 dim = ivec3(u_grid_dim);
@@ -241,7 +263,7 @@ vec2 grid_hit(vec3 ro, vec3 rd) {
 
 void main() {
     if (u_debug == 1) {
-        float d = sample_sdf(u_probe);
+        float d = sample_sdf(probe_point());
         float inside = (d < 0.0) ? 1.0 : 0.0;
         frag_color = vec4(inside, clamp(d * 0.05 + 0.5, 0.0, 1.0), 0.25, 1.0);
         return;
@@ -249,9 +271,40 @@ void main() {
     if (u_debug == 6) { frag_color = vec4(0.5, 0.25, 0.125, 1.0); return; }
     if (u_debug == 5) {
         // 16-bit fixed-point encoding of the field for the CPU/GPU parity tool.
-        float v = clamp(sample_sdf(u_probe) / 40.0 + 0.5, 0.0, 1.0);
-        float x = v * 255.0;
-        frag_color = vec4(floor(x) / 255.0, x - floor(x), 0.0, 1.0);
+        frag_color = encode_dist(sample_sdf(probe_point()));
+        return;
+    }
+    if (u_debug == 8) {
+        // Surface height at the probe column: march down from the probe z until the field turns
+        // negative, then bisect. Returns the zero level encoded in [stock_bottom, stock_top].
+        vec3 p = probe_point();
+        float z_out = p.z;
+        float z_in = z_out;
+        bool hit = false;
+        for (int i = 0; i < 512; i++) {
+            float z_next = z_out - u_res;
+            if (sample_sdf(vec3(p.xy, z_next)) < 0.0) {
+                z_in = z_next;
+                hit = true;
+                break;
+            }
+            z_out = z_next;
+        }
+        float z = 0.5 * (z_out + z_in);
+        if (hit) {
+            for (int i = 0; i < 10; i++) {
+                float zm = 0.5 * (z_out + z_in);
+                if (sample_sdf(vec3(p.xy, zm)) < 0.0) z_in = zm; else z_out = zm;
+            }
+            z = 0.5 * (z_out + z_in);
+        }
+        if (!hit || isnan(z)) {
+            frag_color = vec4(0.0, 0.0, 0.0, 1.0);
+            return;
+        }
+        float t = (z - u_stock_min.z) / max(u_stock_max.z - u_stock_min.z, 1e-6);
+        float x = clamp(t, 0.0, 1.0) * 255.0;
+        frag_color = vec4(floor(x) / 255.0, x - floor(x), 1.0, 1.0);
         return;
     }
     vec2 ndc = gl_FragCoord.xy / u_resolution * 2.0 - 1.0;
@@ -270,7 +323,9 @@ void main() {
 
     float eps = 0.30 * u_res;
     bool found = false;
+    int steps = 0;
     for (int i = 0; i < 512; i++) {
+        steps++;
         if (t > t_far) break;
         float d = sample_sdf(ro + rd * t);
         if (d < eps) { found = true; break; }
@@ -278,6 +333,11 @@ void main() {
     }
     if (!found) {
         frag_color = vec4(0.055, 0.060, 0.075, 1.0);
+        return;
+    }
+    if (u_debug == 7) {
+        // Sphere-tracing cost per pixel (plan step B): red = steps / 512, green = hit mask.
+        frag_color = vec4(float(steps) / 512.0, 1.0, 0.0, 1.0);
         return;
     }
 
@@ -324,6 +384,7 @@ class SdfGpuViewer(QOpenGLWidget):
         self._pending_reset = False
         self._pending_tool = False
         self._debug_probe: tuple[float, float, float] | None = None
+        self._debug_probe_grid: tuple[tuple[float, float, float], tuple[float, float, float]] | None = None
         self._debug_mode: int | None = None
         self._gl = None
         self._core = None
@@ -669,6 +730,9 @@ class SdfGpuViewer(QOpenGLWidget):
         self._set_render_i("u_debug", debug_mode)
         probe = self._debug_probe or (0.0, 0.0, 0.0)
         self._set_render_f3("u_probe", *probe)
+        du, dv = self._debug_probe_grid or ((0.0, 0.0, 0.0), (0.0, 0.0, 0.0))
+        self._set_render_f3("u_probe_du", *du)
+        self._set_render_f3("u_probe_dv", *dv)
         self._vao.bind()
         gl.glDrawArrays(GL_TRIANGLES, 0, 6)
         self._vao.release()

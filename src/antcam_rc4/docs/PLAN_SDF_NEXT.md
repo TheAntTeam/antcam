@@ -86,7 +86,7 @@ Modello del drill: cono 118° **più corpo cilindrico** sopra il punto conico (a
 La finestra `antcam-sdf-gpu` ha ora un **selettore di lavorazione** (pocket, V-bit, ball, bull,
 drill) che ricarica timbri e utensile a runtime, con risoluzione di default **0,1 mm**.
 
-### 1.6 Carve per-volume-spazzato (non a timbri puntuali)
+### 1.5 Carve per-volume-spazzato (non a timbri puntuali)
 
 I timbri puntuali ogni 0,5 mm lasciavano **dentellature** tra un campione e il successivo (molto
 visibili sul V-bit, dove le pareti sono ripide). La carve ora usa il **volume spazzato della
@@ -110,7 +110,7 @@ Due correzioni necessarie emerse dal test:
    del gambo: per V-bit e drill il cono è più largo di `radius_mm` (più 2 voxel di margine, per non
    far cadere il blending trilineare del bordo dentro la banda utile).
 
-### 1.5 Criteri di accettazione
+### 1.6 Criteri di accettazione
 
 1. **Parità CPU↔GPU**: su 64 punti campione, `|sdf_cpu - sdf_gpu| < 0,01 mm` per ciascun tipo
    (misurato con la modalità debug `u_debug == 1` del fragment shader, che restituisce il campo in un
@@ -120,6 +120,24 @@ Due correzioni necessarie emerse dal test:
    massimo < 1 voxel.
 3. **Prestazioni**: costo di carving per timbro ≤ 1,3× il caso flat; frame invariato (±20 %).
 4. Nessuna regressione sui test esistenti.
+
+### 1.7 Corpo utensile senza limite superiore (trovato dallo Step B)
+
+Il benchmark dello Step B si è accorto che il volume di rimozione di **ball, bull e drill** era
+limitato superiormente al *corpo* dell'utensile (sfera da 0 a 2R, toro da 0 a 2·cr, cilindro del
+drill fino a `(R - tip_r)/tan(half)`). Sopra quel tetto il campo tornava positivo e il materiale
+restava: una tasca più profonda del corpo produceva un **coperchio** di materiale.
+
+| Utensile | Tetto sbagliato | Correzione |
+|---|---|---|
+| ball | sfera, tetto `2R` | `min(sfera, shank)`, `shank = combine(r - R, R - dz)`: gambo sopra l'equatore |
+| bull | toro, tetto `2·cr` | `shank = combine(r - R, cr - dz)`: gambo sopra il raccordo |
+| drill | cilindro limitato a `height` | `body = combine(r - R, height - dz)`: cono limitato, gambo no |
+
+flat e vbit erano già illimitati (`combine(..., -dz)`). Il taglio orizzontale del gambo non cambia
+l'iso-superficie del fondo: parità CPU↔GPU e criteri di §1.6 restano invariati (riverificati).
+Regressioni: `test_removed_volume_is_unbounded_above_the_tool_body` (riferimento CPU) e il caso
+"tasca più profonda del corpo utensile" del benchmark GPU.
 
 ---
 
@@ -140,6 +158,50 @@ Due correzioni necessarie emerse dal test:
   tetraedrico o un passo adattivo.
 - L'interpolazione trilineare di un `max`-CSG crea piccole pieghe; oggi mascherate dal gradiente a
   1 voxel. Verificare con l'immagine delle normali (`u_debug == 2`).
+
+### 2.3 Esito (2026-12-05)
+
+Strumento: `tools/sdf_engine_bench.py` → `docs/reports/simulation/SDF_ENGINE_BENCH.md` (rigenerabile,
+non va modificato a mano). Misure su AMD Radeon 760M (radeonsi/Mesa, OpenGL 4.6), finestra 1180×760,
+carve in chunk da 256 primitive come in `paintGL`, frame misurato con `glFinish` sulla paint nativa.
+
+**Scalabilità** (tasca `pocket`, 208 primitive):
+
+| Risoluzione | Voxel | Memoria | Carving | Frame |
+|---|---:|---:|---:|---:|
+| 0,2 mm | 3,3 M | 13 MB | 5,2 ms | 0,55 ms |
+| 0,15 mm | 7,8 M | 31 MB | 10,6 ms | 0,51 ms |
+| 0,10 mm | 25,4 M | 102 MB | 20,1 ms | 0,49 ms |
+| 0,075 mm | 59,7 M | 239 MB | 28,0 ms | 0,64 ms |
+
+Il costo dello sphere tracing dipende dalla risoluzione (più voxel = passi più corti), non dalla
+memoria: il frame resta sotto 1 ms fino a 60 M voxel; il carving scala ~linearmente con i voxel
+(0,47 µs per 1000 voxel).
+
+**Errore dell'iso-superficie** vs `analytic.surface_z` (passata singola, tasca da 5 mm, 96×96
+colonne): max 0,50 voxel (75 µm) a 0,15 mm e 0,32 voxel a 0,075 mm; RMS ≤ 0,04 voxel. Il caso
+peggiore è `flat` negli angoli, dove il materiale si ferma al voxel; i profili curvi stanno sotto
+0,15 voxel.
+
+**Sphere tracing**: 6,5–8,1 campioni per pixel in media, p95 ≤ 22 (nessun pixel al limite di 512),
+quindi niente gradiente tetraedrico né passo adattivo: il `max`-CSG non è un collo di bottiglia qui.
+Il controllo delle pieghe con l'immagine delle normali (`u_debug == 2`) resta visivo e non è
+quantificato: da fare solo se si alza ulteriormente la risoluzione o si passa al narrow band.
+
+**Robustezza**: tutti i casi passano (mossa a lunghezza zero, singolo timbro, utensile più largo
+della feature, percorso sul bordo dello stock, rientro nella stessa tasca → superficie identica).
+
+**Difetto trovato e corretto** (§1.7): il volume di rimozione di ball/bull/drill era limitato al
+corpo dell'utensile, quindi una tasca più profonda lasciava un coperchio di materiale. Il test
+`deep_pocket` (bull Ø6 r1.5, tasca da 6 mm) e `test_removed_volume_is_unbounded_above_the_tool_body`
+lo coprono d'ora in poi. Prima della correzione l'errore `bull` era 2,9 mm (≈ 20 voxel), dopo
+10–20 µm.
+
+Nota sugli strumenti: il benchmark usa due modalità debug del fragment shader nate per questo
+(`u_debug == 7` contatore di iterazioni, `u_debug == 8` quota di superficie su un batch di colonne,
+sonde indirizzate per pixel con `u_probe`/`u_probe_du`/`u_probe_dv`). Due trappole già pagate, da
+non riscoprire: `grabFramebuffer()` restituisce `Format_ARGB32_Premultiplied` (byte **BGRA**, righe
+invertite) e il buffer di `constBits()` muore con la `QImage` → copiare subito.
 
 ---
 
@@ -213,8 +275,8 @@ Due correzioni necessarie emerse dal test:
 
 | # | Attività | Stima |
 |---|---|---|
-| 1 | Step A (profili + parità + test) | 1–2 g |
-| 2 | Step B (bench + robustezza) | 0,5–1 g |
+| 1 | Step A (profili + parità + test) | ✅ fatto (+ §1.7 corpo utensile) |
+| 2 | Step B (bench + robustezza) | ✅ fatto (`SDF_ENGINE_BENCH.md`) |
 | 3 | Step C1 (gambo/portautensile) | 1 g |
 | 4 | Step C3 (engagement, rest) | 1–2 g |
 | 5 | Step C2 (gouge vs pezzo) | 2–3 g |
