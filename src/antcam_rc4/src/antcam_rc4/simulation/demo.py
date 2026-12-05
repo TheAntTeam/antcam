@@ -14,6 +14,7 @@ from antcam_rc4.features.models import (
     MachiningFeature,
 )
 from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend, HeightfieldSettings
+from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
 from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
 from antcam_rc4.simulation.timeline import SimulationTimeline
@@ -210,7 +211,7 @@ def demo_session(
     layer_height_mm: float = 0.5,
     stepover_mm: float = 2.0,
     floor_z: float = 6.0,
-    backend_name: str = "heightfield",
+    backend_name: str = "smooth_columns",
 ):
     job = demo_job(demo_key)
     stock = StockBounds(0.0, 0.0, 60.0, 40.0, 10.0, 0.0)
@@ -226,10 +227,12 @@ def demo_session(
         else:
             raise ValueError(f"unknown demo tool: {key}")
     moves = demo_moves(demo_key, stepover_mm=stepover_mm, floor_z=floor_z)
-    if backend_name != "heightfield":
-        raise ValueError(f"unsupported demo backend: {backend_name!r} (the product demo is heightfield-only)")
-    settings = HeightfieldSettings(resolution_mm=min_cell_mm)
-    backend = HeightfieldBackend(stock, settings)
+    if backend_name == "heightfield":
+        settings = HeightfieldSettings(resolution_mm=min_cell_mm)
+        backend = HeightfieldBackend(stock, settings)
+    else:
+        settings = SmoothColumnsSettings(base_cell_mm=base_cell_mm, fine_cell_mm=0.5, fine_margin_mm=0.5)
+        backend = SmoothColumnsBackend.from_moves(stock, moves, tool, settings)
     return stock, settings, backend, tool, moves
 
 
@@ -244,7 +247,7 @@ def build_demo_timeline(
     layer_height_mm: float = 0.5,
     stepover_mm: float = 2.0,
     floor_z: float = 6.0,
-    backend_name: str = "heightfield",
+    backend_name: str = "smooth_columns",
 ) -> tuple[SimulationTimeline, RevolvedToolProfile]:
     stock, settings, backend, tool, moves = demo_session(
         demo_key=demo_key,

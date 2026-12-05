@@ -9,9 +9,12 @@ from antcam_rc4.simulation.backends.heightfield import (
     HeightfieldSettings,
     HeightfieldSnapshot,
 )
+from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 
 __all__ = [
     "HeightfieldBackend",
     "HeightfieldSettings",
     "HeightfieldSnapshot",
+    "SmoothColumnsBackend",
+    "SmoothColumnsSettings",
 ]

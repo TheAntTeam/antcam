@@ -6,8 +6,8 @@ import pytest
 from shapely.geometry import LineString
 from shapely.ops import unary_union
 
-from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorSettings, build_local_corridor
-from antcam_rc4.simulation.experimental.local_smooth import build_smooth_columns
+from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
+from antcam_rc4.simulation.local_smooth import build_smooth_columns
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
 

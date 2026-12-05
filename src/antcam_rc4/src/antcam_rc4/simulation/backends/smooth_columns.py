@@ -34,8 +34,8 @@ from antcam_rc4.simulation.contracts import (
     StockBounds,
     ToolProfile,
 )
-from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorSettings, build_local_corridor
-from antcam_rc4.simulation.experimental.local_smooth import (
+from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
+from antcam_rc4.simulation.local_smooth import (
     SmoothColumn,
     SmoothMeshSnapshot,
     split_column_at_stock,

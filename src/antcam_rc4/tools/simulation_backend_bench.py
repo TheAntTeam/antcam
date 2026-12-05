@@ -29,7 +29,7 @@ from antcam_rc4.simulation.contracts import MotionKind, Move, SimulationBackend,
 from antcam_rc4.simulation.demo import demo_graph, demo_moves
 from antcam_rc4.simulation.experimental.feature_mesh import FeatureMeshSettings
 from antcam_rc4.simulation.experimental.prism_mesh import PrismMeshBackend
-from antcam_rc4.simulation.experimental.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
+from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.simulation.runner import simulate
 from antcam_rc4.simulation.timeline import SimulationTimeline

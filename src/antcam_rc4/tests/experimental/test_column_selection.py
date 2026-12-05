@@ -9,7 +9,7 @@ from antcam_rc4.simulation.experimental.local_columns import (
     build_initial_columns,
     classify_columns_for_tool,
 )
-from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorSettings, build_local_corridor
+from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
 

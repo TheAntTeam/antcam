@@ -478,7 +478,8 @@ class SimulationPanel(QWidget):
             self._demo_combo.addItem(job.name, job.key)
         self._demo_combo.currentIndexChanged.connect(self._on_demo_changed)
         self._backend_combo = QComboBox(self)
-        self._backend_combo.addItem("Heightfield (verify + view)", "heightfield")
+        self._backend_combo.addItem("Smooth columns (view)", "smooth_columns")
+        self._backend_combo.addItem("Heightfield (verify)", "heightfield")
         self._backend_combo.currentIndexChanged.connect(self._on_backend_changed)
         self._tool_combo = QComboBox(self)
         for tool in demo_tools():
@@ -540,7 +541,7 @@ class SimulationPanel(QWidget):
         if not key:
             return
         demo_key = self._demo_combo.currentData() or "pocket"
-        backend_name = self._backend_combo.currentData() or "heightfield"
+        backend_name = self._backend_combo.currentData() or "smooth_columns"
         self._timer.stop()
         self._playing = False
         self._play_button.setText("Play")
@@ -775,9 +776,9 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--wireframe", action="store_true", help="show the simulation mesh wireframe")
     parser.add_argument(
         "--backend",
-        choices=["heightfield"],
-        default="heightfield",
-        help="material representation (heightfield: vectorized verify + view)",
+        choices=["smooth_columns", "heightfield"],
+        default="smooth_columns",
+        help="material representation: smooth_columns (view) or heightfield (verification)",
     )
     args = parser.parse_args(argv)
     timeline, tool = build_demo_timeline(

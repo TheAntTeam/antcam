@@ -33,6 +33,21 @@ def create_backend(
     return factory(bounds, config or {})
 
 
+def _smooth_columns_factory(bounds: StockBounds, config: Mapping[str, Any]) -> SimulationBackend:
+    from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
+
+    moves = config.get("moves")
+    tool = config.get("tool")
+    if moves is None or tool is None:
+        raise ValueError("smooth_columns backend requires config['moves'] and config['tool']")
+    settings = config.get("settings")
+    if settings is None:
+        settings = SmoothColumnsSettings()
+    elif isinstance(settings, Mapping):
+        settings = SmoothColumnsSettings(**dict(settings))
+    return SmoothColumnsBackend.from_moves(bounds, moves, tool, settings)
+
+
 def _heightfield_factory(bounds: StockBounds, config: Mapping[str, Any]) -> SimulationBackend:
     from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend
 
@@ -40,6 +55,7 @@ def _heightfield_factory(bounds: StockBounds, config: Mapping[str, Any]) -> Simu
 
 
 register_backend("heightfield", _heightfield_factory)
+register_backend("smooth_columns", _smooth_columns_factory)
 
 
 __all__ = [

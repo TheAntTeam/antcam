@@ -15,7 +15,7 @@ import numpy as np
 from shapely.geometry import LineString, Point, Polygon
 
 from antcam_rc4.simulation.contracts import ToolProfile
-from antcam_rc4.simulation.experimental.local_corridor import LocalCell, LocalCorridorMesh
+from antcam_rc4.simulation.local_corridor import LocalCell, LocalCorridorMesh
 
 
 @dataclass(frozen=True, slots=True)

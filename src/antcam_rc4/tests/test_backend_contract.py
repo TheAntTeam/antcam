@@ -29,6 +29,11 @@ Factory = Callable[[tuple[Move, ...], RevolvedToolProfile], SimulationBackend]
 
 BACKENDS: dict[str, Factory] = {
     "heightfield": lambda moves, tool: create_backend("heightfield", STOCK, {"resolution_mm": 0.1}),
+    "smooth_columns": lambda moves, tool: create_backend(
+        "smooth_columns",
+        STOCK,
+        {"moves": moves, "tool": tool, "settings": {"base_cell_mm": 5.0, "fine_cell_mm": 0.25}},
+    ),
 }
 
 

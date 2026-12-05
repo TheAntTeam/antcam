@@ -8,7 +8,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from antcam_rc4.simulation.experimental.local_smooth import SmoothColumn, SmoothMeshSnapshot
+from antcam_rc4.simulation.local_smooth import SmoothColumn, SmoothMeshSnapshot
 from antcam_rc4.simulation.render import Color, LineSegment, RenderMesh, base_triangles
 
 __all__ = ["smooth_snapshot_to_mesh", "smooth_wireframe"]

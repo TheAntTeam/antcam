@@ -11,6 +11,8 @@ from antcam_rc4.simulation.backends import (
     HeightfieldBackend,
     HeightfieldSettings,
     HeightfieldSnapshot,
+    SmoothColumnsBackend,
+    SmoothColumnsSettings,
 )
 from antcam_rc4.simulation.contracts import (
     BackendCapabilities,
@@ -67,6 +69,8 @@ __all__ = [
     "SimulationResult",
     "SimulationRunner",
     "SimulationTimeline",
+    "SmoothColumnsBackend",
+    "SmoothColumnsSettings",
     "StockBounds",
     "TimelineFrame",
     "ToolProfile",
