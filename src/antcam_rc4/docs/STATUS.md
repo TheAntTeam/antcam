@@ -239,3 +239,9 @@ La chiusura dell'ingresso vale anche per **eliche**: dopo l'elica e il giro, il 
 un arco pari a un'orbita intera (`overlap_length = 2πr`). La rampa lo faceva già; senza, l'ingresso del
 foro lasciava un cuneo a profondità intermedie. Misure: 0 celle residue nell'impronta del contorno, 0
 dentro ogni foro.
+
+## Prossimo piano: planner consapevole dello stock
+
+`docs/PLAN_STOCK_AWARE_PLANNER.md` — sei milestone (M1 sezione 2D, M2 `MaterialState`, M3 sgrossatura,
+M4 fori dallo stato, M5 ordinamento a punteggio, M6 prodotto). Numeri di riferimento sul flange: pezzo
+48 820 mm³, stock 196 992 mm³, **148 172 mm³ da asportare**; quote orizzontali 0 · 5 · 14,633 · 18 mm.

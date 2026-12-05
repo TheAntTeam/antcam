@@ -18,6 +18,7 @@ Stato dei moduli: **[STATUS.md](STATUS.md)**.
 | [RESEARCH_SIMULATION.md](RESEARCH_SIMULATION.md) | ricerca: simulazione realistica e leggera (dexel, voxel gerarchici, LOD, rendering heightfield) |
 | [TOOLPATH_ENGINE_PRINCIPLES.md](TOOLPATH_ENGINE_PRINCIPLES.md) | motore toolpath clean-room, principi |
 | [PLAN_RC4_STABILIZATION.md](PLAN_RC4_STABILIZATION.md) | **piano corrente**: stabilizzazione fasi 1–5 |
+| [PLAN_STOCK_AWARE_PLANNER.md](PLAN_STOCK_AWARE_PLANNER.md) | **fase 6**: planner consapevole dello stock — sezione 2D, `MaterialState`, sgrossatura, fori dallo stato, ordinamento a punteggio (M1–M6) |
 | [STATUS.md](STATUS.md) | maturità dei moduli, qualità, avanzamento piano |
 | `../kernel/PROVENANCE.md` | origine e regole di modifica del kernel |
 
