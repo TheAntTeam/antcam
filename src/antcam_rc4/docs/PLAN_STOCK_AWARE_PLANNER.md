@@ -183,13 +183,28 @@ isole". **Dipende da**: M1, M2.
 - `rapid_through_material` = 0 su tutte le operazioni di sgrossatura;
 - il profilo e i fori restano pianificabili (nessuna regressione sugli altri test).
 
-**Stato: in corso** — `_plan_roughing` esiste ed è cablata in `plan_part` dietro il parametro
-`roughing=False` (default). Sul flange produce **1 operazione** (z = 5, 13 mm, Ø6, 3 284 mosse) che il
-verificatore misura in **115 700 mm³** (atteso ~117 000). **Difetto aperto**: la fresa entra nelle isole
-(il boss viene tagliato, 26 `rapid_through_material`), quindi lo stage resta spento finché le isole non sono
-rispettate; il probe della sezione è già corretto (`level + 1e-3`). Seconda cosa emersa e sistemata: una
-rampa che non sta nel loop corto ora ripiega su un'elica invece di sollevare un'eccezione (senza, ogni
-regione di sgrossatura era impianificabile).
+**Stato: in corso (misurato, ancora spento)** — `_plan_roughing` è cablata in `plan_part` dietro
+`roughing=False`. Sul flange produce **1 operazione** (z = 5, 13 mm, Ø6, 3 284 mosse) e, applicata in
+sequenza sullo stato:
+
+| operazione | rimosso | `h(0,0)` | `h(60,26)` | collisioni |
+|---|---|---|---|---|
+| roughing | **115 700 mm³** (atteso ~117 000) | 18,0 (boss intatto) | **5,0** | 26 |
+| foro Ø24 | **8 064 mm³** (atteso 8 143) | 0,0 | 5,0 | 0 |
+| foro Ø6 (×4) | **160 mm³** ciascuno (atteso 141 a 0,25 mm; 160 è l'effetto del 1 mm) | 0,0 | 0,0 | 0 |
+| profilo | 12 000 mm³ (il sovrametallo) | 0,0 | 0,0 | 0 |
+
+Le isole sono rispettate: la path della sgrossatura ha raggio minimo **19,50 mm** dal centro del boss
+(16 + 3 di fresa + 0,5 di sovrametallo). **Il problema dei fori è quindi risolto quando la sgrossatura è
+attiva**: i quattro fori della piastra passano da **0 a 160 mm³** perché lo stato dice che l'ingresso è a
+5,0 e non a 18,0.
+
+**Cosa manca per accenderla**: 26 `rapid_through_material` sulla sgrossatura — i rapidi scendono su colonne
+non ancora tagliate a quel livello (stessa classe del punto già noto: scendere dove il materiale è già
+asportato). Poi il criterio dei fori va espresso alla risoluzione di misura (1 mm) o misurato a 0,5 mm.
+
+Emerso e sistemato in questa fase: una rampa che non sta in un loop corto ora ripiega su un'elica invece di
+sollevare un'eccezione (senza, ogni regione di sgrossatura era impianificabile).
 
 **Test**: `tests/test_planner_roughing.py` (4, da scrivere alla chiusura del difetto). **Rischio**: regioni con isole (boss, bracci) → isole
 passate a `clear_area` come `holes`; se `clear_area` non le supporta, si estende il contratto con test
