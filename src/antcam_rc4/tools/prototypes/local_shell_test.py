@@ -15,8 +15,8 @@ from mpl_toolkits.mplot3d.art3d import Poly3DCollection
 from shapely.geometry import LineString
 
 from antcam_rc4.simulation.experimental.local_columns import build_local_columns
-from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
 from antcam_rc4.simulation.experimental.local_shell import build_local_shell
+from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
 ROOT = Path(__file__).resolve().parents[2]

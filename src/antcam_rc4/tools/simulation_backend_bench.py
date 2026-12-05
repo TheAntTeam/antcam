@@ -25,11 +25,11 @@ from shapely.geometry import LineString
 from shapely.ops import unary_union
 
 from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend, HeightfieldSettings
+from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 from antcam_rc4.simulation.contracts import MotionKind, Move, SimulationBackend, StockBounds
 from antcam_rc4.simulation.demo import demo_graph, demo_moves
 from antcam_rc4.simulation.experimental.feature_mesh import FeatureMeshSettings
 from antcam_rc4.simulation.experimental.prism_mesh import PrismMeshBackend
-from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.simulation.runner import simulate
 from antcam_rc4.simulation.timeline import SimulationTimeline

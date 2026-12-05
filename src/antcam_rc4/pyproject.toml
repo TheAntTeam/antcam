@@ -23,6 +23,7 @@ antcam-calc = "antcam_rc4.calculators.cli:main"
 antcam-tool = "antcam_rc4.tooling.cli:main"
 antcam-sim = "antcam_rc4.simulation.cli:main"
 antcam-sim-view = "antcam_rc4.ui.simulation_viewer:main"
+antcam-gpu-view = "antcam_rc4.ui.gpu_heightfield_viewer:main"
 
 [project.optional-dependencies]
 knowledge = ["pypdf>=5"]
@@ -75,3 +76,10 @@ include = ["tools/make_step_corpus.py", "tools/step_import_bench.py"]
 
 [tool.ty.overrides.rules]
 import-not-found = "ignore"
+
+# PySide6 6.12 stubs are wrong for QOpenGLTexture.setData (runtime accepts bytes).
+[[tool.ty.overrides]]
+include = ["src/antcam_rc4/ui/gpu_heightfield_viewer.py"]
+
+[tool.ty.overrides.rules]
+invalid-argument-type = "ignore"
