@@ -142,13 +142,13 @@ Criteri di decisione per la Fase B:
   - le normali per-vertice sono calcolate **una volta** nel precompute e salvate nella mesh.
   - Risultato: CPU per frame ~27 ms → ~1-2 ms; precompute ~8 s → ~5,6 s.
 - **Step 0b (fatto, 2026-12-01)** — ottimizzazione del precompute `smooth_columns`:
-  - triangolazione a orecchio **inlined** (niente chiusura `sign` né tuple di membership) e
-    salto del test di convessità per colonne con ≤4 vertici (sempre convesse):
-    precompute 5,6 s → **~4,4 s** (78 ms/frame).
+  - triangolazione a orecchio **inlined** (niente chiusura `sign` né tuple di membership),
+    salto del test di convessità per colonne con ≤4 vertici, e **buffer flat** (liste di float/int
+    invece di tuple, `asarray(flat).reshape`): precompute 5,6 s → **~2,1 s** (38 ms/frame).
 
 ## 5c. Analisi del precompute
 
-`material_meshes` su un frame medio di `smooth_columns` (128 ms/frame, ~8.900 colonne):
+`material_meshes` su un frame medio di `smooth_columns` (88 ms/frame profiler, ~38 ms misurati, ~8.900 colonne):
 
 | Costo | ms/frame | Note |
 |---|---:|---|

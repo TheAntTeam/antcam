@@ -214,19 +214,21 @@ def _ear_clip_indices(base: list[tuple[float, float]]) -> tuple[tuple[int, int, 
 
 
 def _add_smooth_column(
-    positions: list[Point3],
-    triangles: list[tuple[int, int, int]],
+    flat_vertices: list[float],
+    flat_triangles: list[int],
     column: SmoothColumn,
     *,
     sides: bool = True,
 ) -> None:
+    """Append one column to the flat vertex/triangle buffers.
+
+    The buffers are flat float/int lists: converting them with ``np.asarray(flat).reshape(-1, n)``
+    is measurably faster than building a list of tuples and letting numpy unpack it.
+    """
     top = column.top
     count = len(top)
     if count < 3:
         return
-    # The top tuple has the same vertex order as the footprint polygon, so we build straight
-    # from ``top``: fan for convex columns, ear clipping for concave ones (Shapely only as a
-    # last resort for degenerate footprints).
     base = [(float(x), float(y)) for x, y, _ in top]
     z0 = column.z0
     zs = [float(z) for _, _, z in top]
@@ -238,37 +240,41 @@ def _add_smooth_column(
             top_map = {(round(x, 7), round(y, 7)): z for x, y, z in top}
             for triangle in base_triangles(base):
                 top_pts = [(x, y, top_map.get((round(x, 7), round(y, 7)), column.top_z_min)) for x, y in triangle]
-                bottom = [(x, y, z0) for x, y in triangle]
-                add_triangle(positions, triangles, (top_pts[0], top_pts[1], top_pts[2]))
-                add_triangle(positions, triangles, (bottom[0], bottom[2], bottom[1]))
+                for x, y, z in top_pts:
+                    flat_vertices.extend((x, y, z))
+                for x, y in triangle:
+                    flat_vertices.extend((x, y, z0))
+                offset = len(flat_vertices) // 3 - 6
+                flat_triangles.extend((offset, offset + 1, offset + 2))
+                flat_triangles.extend((offset + 3, offset + 5, offset + 4))
             if sides:
                 for index in range(count):
                     nxt = (index + 1) % count
                     ax, ay = base[index]
                     bx, by = base[nxt]
-                    a0 = (ax, ay, z0)
-                    b0 = (bx, by, z0)
-                    b1 = (bx, by, top_map.get((round(bx, 7), round(by, 7)), column.top_z_min))
-                    a1 = (ax, ay, top_map.get((round(ax, 7), round(ay, 7)), column.top_z_min))
-                    add_triangle(positions, triangles, (a0, b0, b1))
-                    add_triangle(positions, triangles, (a0, b1, a1))
+                    z_a = top_map.get((round(ax, 7), round(ay, 7)), column.top_z_min)
+                    z_b = top_map.get((round(bx, 7), round(by, 7)), column.top_z_min)
+                    offset = len(flat_vertices) // 3
+                    flat_vertices.extend((ax, ay, z0, bx, by, z0, bx, by, z_b))
+                    flat_triangles.extend((offset, offset + 1, offset + 2))
+                    flat_vertices.extend((ax, ay, z_a))
+                    flat_triangles.extend((offset, offset + 2, offset + 3))
             return
-    # Indexed column: emit the top and bottom rings once, then reference them. This shares the
-    # column's own vertices (the mesh is already per-column, so cross-column sharing is irrelevant)
-    # instead of appending three fresh vertices per triangle as the non-indexed path did.
-    top_offset = len(positions)
+    top_offset = len(flat_vertices) // 3
     bottom_offset = top_offset + count
-    positions.extend((base[i][0], base[i][1], zs[i]) for i in range(count))
-    positions.extend((base[i][0], base[i][1], z0) for i in range(count))
+    for i in range(count):
+        flat_vertices.extend((base[i][0], base[i][1], zs[i]))
+    for i in range(count):
+        flat_vertices.extend((base[i][0], base[i][1], z0))
     for i, j, k in tri_indices:
-        triangles.append((top_offset + i, top_offset + j, top_offset + k))
-        triangles.append((bottom_offset + k, bottom_offset + j, bottom_offset + i))
+        flat_triangles.extend((top_offset + i, top_offset + j, top_offset + k))
+        flat_triangles.extend((bottom_offset + k, bottom_offset + j, bottom_offset + i))
     if not sides:
         return
     for index in range(count):
         nxt = (index + 1) % count
-        triangles.append((bottom_offset + index, bottom_offset + nxt, top_offset + nxt))
-        triangles.append((bottom_offset + index, top_offset + nxt, top_offset + index))
+        flat_triangles.extend((bottom_offset + index, bottom_offset + nxt, top_offset + nxt))
+        flat_triangles.extend((bottom_offset + index, top_offset + nxt, top_offset + index))
 
 
 def smooth_snapshot_to_mesh(
@@ -279,18 +285,18 @@ def smooth_snapshot_to_mesh(
     kind: str | None = None,
     sides: bool = True,
 ) -> RenderMesh:
-    positions: list[Point3] = []
-    triangles: list[tuple[int, int, int]] = []
+    flat_vertices: list[float] = []
+    flat_triangles: list[int] = []
     columns = snapshot.columns if kind is None else tuple(column for column in snapshot.columns if column.kind == kind)
     for column in columns:
-        _add_smooth_column(positions, triangles, column, sides=sides)
+        _add_smooth_column(flat_vertices, flat_triangles, column, sides=sides)
     # No per-vertex normals: the columns are flat-topped prisms, so the viewers fall back to
     # per-face flat normals (the original look). Averaged vertex normals showed seams between
     # columns because adjacent columns do not share vertices.
     return RenderMesh(
         name=name,
-        vertices=np.asarray(positions, dtype=np.float32).reshape(-1, 3),
-        triangles=np.asarray(triangles, dtype=np.int32).reshape(-1, 3),
+        vertices=np.asarray(flat_vertices, dtype=np.float32).reshape(-1, 3),
+        triangles=np.asarray(flat_triangles, dtype=np.int32).reshape(-1, 3),
         color=color,
         face_count=len(columns),
     )
