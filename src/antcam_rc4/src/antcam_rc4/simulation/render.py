@@ -279,15 +279,15 @@ def smooth_snapshot_to_mesh(
     columns = snapshot.columns if kind is None else tuple(column for column in snapshot.columns if column.kind == kind)
     for column in columns:
         _add_smooth_column(positions, triangles, column, sides=sides)
-    vertices = np.asarray(positions, dtype=np.float32).reshape(-1, 3)
-    triangles_arr = np.asarray(triangles, dtype=np.int32).reshape(-1, 3)
+    # No per-vertex normals: the columns are flat-topped prisms, so the viewers fall back to
+    # per-face flat normals (the original look). Averaged vertex normals showed seams between
+    # columns because adjacent columns do not share vertices.
     return RenderMesh(
         name=name,
-        vertices=vertices,
-        triangles=triangles_arr,
+        vertices=np.asarray(positions, dtype=np.float32).reshape(-1, 3),
+        triangles=np.asarray(triangles, dtype=np.int32).reshape(-1, 3),
         color=color,
         face_count=len(columns),
-        normals=vertex_normals(vertices, triangles_arr),
     )
 
 
