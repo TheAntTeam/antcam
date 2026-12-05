@@ -101,12 +101,16 @@ def area_at(model: PartModel, z: float) -> float                        # somma 
 
 **Accettazione**
 
-- `cross_section(flange, 0)` → **un** anello, area **8 417 mm²** (valore già misurato dal contorno del
-  planner), bbox x ∈ [−66, 66], y ∈ [−32, 32];
-- `cross_section(flange, 18)` → anelli del boss: bbox x, y ∈ [−16, 16] e area **823 mm²**
-  (32² − π·8², il foro Ø16 del boss);
-- `area_at` monotona non crescente per z = 0 → 5 → 14,633 → 18 (il pezzo si restringe salendo);
-- `cross_section` su un piano che non tocca il pezzo (z = −5) → `()`, nessun errore.
+- `cross_section(flange, 0)` → **un** contorno da **8 417,1 mm²** (lo stesso numero del riconoscitore) più
+  **5 isole**: quattro Ø6 (28,3 mm²) e il foro Ø24 (452,4 mm²); netto `area_at` = **7 851,7 mm²**;
+- `cross_section(flange, 18)` → 2 anelli: contorno **804,2 mm²** (boss Ø32) e isola **452,4 mm²** (Ø24);
+  netto **351,8 mm²**;
+- `area_at` monotona non crescente per z = 0 → 4,99 → 5 → 10 → 14 → 18 (il pezzo si restringe salendo);
+- `cross_section` su un piano che non tocca il pezzo (z = −5, z = 25) → `()`, nessun errore.
+
+**Stato: fatto** — `geometry/section.py`, 7 test in `tests/test_section.py`,
+`test_the_material_shrinks_going_up` incluso; verificato anche su `bottle_opener.step` e
+`mounting_spider.step`.
 
 **Test**: `tests/test_section.py` (6 casi, STEP versionati: `flange.step`, `bottle_opener.step`,
 `mounting_spider.step`). **Rischio**: facce complanari e vertici esattamente sul piano (il flange ha
@@ -151,6 +155,9 @@ class MaterialState:
 **Test**: `tests/test_material_state.py` (4). **Rischio**: costo (~0,15 s per un job completo a 1 mm) →
 accettabile; cache su `fingerprint` in M5.
 
+**Stato: fatto** — `planner/material.py` (`MaterialState`, `MaterialDelta`), 4 test: stock pieno,
+asportazione misurata sul campo, idempotenza (`apply` due volte → 0 mm³), fingerprint che segue lo stato.
+
 ---
 
 ### M3 — Sgrossatura (facing / roughing) per livelli
@@ -176,7 +183,15 @@ isole". **Dipende da**: M1, M2.
 - `rapid_through_material` = 0 su tutte le operazioni di sgrossatura;
 - il profilo e i fori restano pianificabili (nessuna regressione sugli altri test).
 
-**Test**: `tests/test_planner_roughing.py` (4). **Rischio**: regioni con isole (boss, bracci) → isole
+**Stato: in corso** — `_plan_roughing` esiste ed è cablata in `plan_part` dietro il parametro
+`roughing=False` (default). Sul flange produce **1 operazione** (z = 5, 13 mm, Ø6, 3 284 mosse) che il
+verificatore misura in **115 700 mm³** (atteso ~117 000). **Difetto aperto**: la fresa entra nelle isole
+(il boss viene tagliato, 26 `rapid_through_material`), quindi lo stage resta spento finché le isole non sono
+rispettate; il probe della sezione è già corretto (`level + 1e-3`). Seconda cosa emersa e sistemata: una
+rampa che non sta nel loop corto ora ripiega su un'elica invece di sollevare un'eccezione (senza, ogni
+regione di sgrossatura era impianificabile).
+
+**Test**: `tests/test_planner_roughing.py` (4, da scrivere alla chiusura del difetto). **Rischio**: regioni con isole (boss, bracci) → isole
 passate a `clear_area` come `holes`; se `clear_area` non le supporta, si estende il contratto con test
 dedicato invece di aggirarlo.
 

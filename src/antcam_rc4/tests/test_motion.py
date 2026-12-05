@@ -130,11 +130,18 @@ def test_entry_respects_the_tool_capability() -> None:
         assert not descents, f"{result.entry.selected} must not emit a plain plunge"
 
 
-def test_an_impossible_ramp_is_refused_with_the_numbers() -> None:
-    """A 2 degree ramp cannot fit the inner loops: the layer says so instead of cutting air outside."""
+def test_a_ramp_that_cannot_fit_falls_back_to_a_helix() -> None:
+    """A 2 degree ramp cannot fit the inner loops: the layer descends in an orbit instead of cutting air.
+
+    It used to raise, which turned every region with one short loop into an unpinnable plan (roughing
+    regions are full of them).
+    """
     result = _clearing()
-    with pytest.raises(ValueError, match="ramp"):
-        clearing_moves(result, depth_mm=3.0, settings=_settings(ramp_angle_deg=2.0))
+    moves = clearing_moves(result, depth_mm=3.0, settings=_settings(ramp_angle_deg=2.0))
+    descents = [move for move in moves if move.kind is MotionKind.CUT and move.end[2] < move.start[2] - 1e-9]
+    assert len(descents) >= 4, "the descent is spread over the orbit, not a single plunge"
+    deep_plunges = [move for move in moves if move.kind is MotionKind.PLUNGE and abs(move.start[2] - move.end[2]) > 0.5]
+    assert not deep_plunges, "no straight plunge into the material"
 
 
 def test_moves_are_deterministic() -> None:

@@ -216,27 +216,10 @@ def _enter_and_cut(moves: list[Move], start, loop: ClearingLoop, level_z: float,
         moves.append(Move(MotionKind.CUT, start, (start[0], start[1], level_z), settings.plunge_feed_mm_min))
         return _walk_loop(moves, (start[0], start[1], level_z), loop, level_z, settings, skip_length=0.0)
     if method is EntryMethod.HELIX:
-        radius = float(settings.helix_radius_mm or 0.0)
-        if radius <= 0.0:
+        if float(settings.helix_radius_mm or 0.0) <= 0.0:
             raise ValueError("a helix entry needs settings.helix_radius_mm")
-        # The orbit must fit inside the pocket: put its centre on the line from the loop start towards the
-        # loop's interior, at one radius. An orbit of radius r around a centre r away from the boundary is
-        # tangent to it and never crosses it.
-        cx, cy = _loop_centre(loop)
-        dx, dy = cx - start[0], cy - start[1]
-        distance = math.hypot(dx, dy)
-        if distance <= 1e-9:
-            radius = 0.0
-        else:
-            radius = min(radius, 0.5 * distance)
-        if radius <= 1e-9:
-            # No room to orbit: enter straight down, the entry decision could not have known the radius.
-            moves.append(Move(MotionKind.PLUNGE, start, (start[0], start[1], level_z), settings.plunge_feed_mm_min))
-            return _walk_loop(moves, (start[0], start[1], level_z), loop, level_z, settings, skip_length=0.0)
-        centre = (start[0] + radius * dx / distance, start[1] + radius * dy / distance)
-        position = _helix(moves, start, level_z, radius, settings, centre=centre)
-        # One extra orbit at the level: the helix entered over a full circle, so the loop closing there
-        # must be cut again, otherwise the entry turn keeps a wedge of material at intermediate depth.
+        position = _helix_entry(moves, start, loop, level_z, settings)
+        radius = settings.helix_radius_mm or 0.0
         return _walk_loop(
             moves,
             position,
@@ -244,17 +227,25 @@ def _enter_and_cut(moves: list[Move], start, loop: ClearingLoop, level_z: float,
             level_z,
             settings,
             skip_length=0.0,
-            overlap_length=2.0 * math.pi * radius,
+            overlap_length=2.0 * math.pi * min(radius, _room_for_orbit(loop, start)),
         )
     if method is EntryMethod.RAMP:
         drop = start[2] - level_z
         ramp_length = drop / math.tan(math.radians(settings.ramp_angle_deg))
         loop_length = float(loop.length_mm)
         if ramp_length > loop_length:
-            raise ValueError(
-                f"a {settings.ramp_angle_deg:g} degree ramp for a {drop:.2f} mm step-down needs "
-                f"{ramp_length:.1f} mm but the loop is {loop_length:.1f} mm: choose a helix or a steeper "
-                "ramp (the entry decision and the geometry are incompatible)"
+            # The entry decision sizes the ramp on the depth and on the *outer* loop; a small inner loop
+            # cannot hold it. A helix descends in place, so it is the fallback instead of a dead end.
+            position = _helix_entry(moves, start, loop, level_z, settings)
+            radius = _room_for_orbit(loop, start)
+            return _walk_loop(
+                moves,
+                position,
+                loop,
+                level_z,
+                settings,
+                skip_length=0.0,
+                overlap_length=2.0 * math.pi * radius if radius > 0.0 else 0.0,
             )
         return _walk_loop(
             moves,
@@ -268,6 +259,27 @@ def _enter_and_cut(moves: list[Move], start, loop: ClearingLoop, level_z: float,
             overlap_length=ramp_length,
         )
     raise ValueError(f"unsupported entry method {method!r}")
+
+
+def _room_for_orbit(loop: ClearingLoop, start) -> float:
+    """Orbit radius the loop can hold: half the distance from its start to its centre."""
+    cx, cy = _loop_centre(loop)
+    distance = math.hypot(cx - start[0], cy - start[1])
+    return 0.0 if distance <= 1e-9 else min(float(0.5 * distance), 1e6)
+
+
+def _helix_entry(moves: list[Move], start, loop: ClearingLoop, level_z: float, settings: MotionSettings):
+    """Enter with an orbit tangent to the loop, or straight down when there is no room to orbit."""
+    radius = float(settings.helix_radius_mm or 0.0)
+    cx, cy = _loop_centre(loop)
+    dx, dy = cx - start[0], cy - start[1]
+    distance = math.hypot(dx, dy)
+    radius = 0.0 if distance <= 1e-9 else min(radius, 0.5 * distance)
+    if radius <= 1e-9:
+        moves.append(Move(MotionKind.PLUNGE, start, (start[0], start[1], level_z), settings.plunge_feed_mm_min))
+        return (start[0], start[1], level_z)
+    centre = (start[0] + radius * dx / distance, start[1] + radius * dy / distance)
+    return _helix(moves, start, level_z, radius, settings, centre=centre)
 
 
 def _loop_centre(loop: ClearingLoop) -> tuple[float, float]:

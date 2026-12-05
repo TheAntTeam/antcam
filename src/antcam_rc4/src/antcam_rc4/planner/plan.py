@@ -34,7 +34,9 @@ from antcam_rc4.calculators import calculate
 from antcam_rc4.calculators.models import MachineSpec, MaterialSpec, ToolSpec
 from antcam_rc4.calculators.presets import MACHINES, MATERIALS, OPERATIONS, TOOLS
 from antcam_rc4.features.models import FeatureKind, MachiningFeature
+from antcam_rc4.geometry.section import cross_section
 from antcam_rc4.part import PartAnalysis
+from antcam_rc4.planner.material import MaterialState
 from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.toolpath.area_clearing import ClearingSettings, clear_area
@@ -48,6 +50,7 @@ __all__ = ["Job", "Operation", "PlanKind", "ToolChoice", "plan_part"]
 class PlanKind(StrEnum):
     """What an operation does to the material."""
 
+    ROUGHING = "roughing"
     HOLE = "hole"
     POCKET = "pocket"
     CONTOUR = "contour"
@@ -157,12 +160,21 @@ class Job:
 #: has nothing to cut.
 PROFILE_STOCK_ALLOWANCE_MM = 6.0
 
+#: What the roughing pass leaves on the part for the finishing profile. It is the same allowance the
+#: outside profile then removes, so no number is invented twice.
+ROUGHING_ALLOWANCE_MM = 0.5
+
+#: Offset used to ask "what is the part like just above this level". One micrometre: below the tessellation
+#: tolerance, so the probe never lands in another feature by accident.
+LEVEL_PROBE_MM = 1e-3
+
 
 def plan_part(
     analysis: PartAnalysis,
     *,
     stock: StockBounds | None = None,
     stock_allowance_mm: float = PROFILE_STOCK_ALLOWANCE_MM,
+    roughing: bool = False,
     tool_key: str = "flat_3_175_2f",
     material_key: str = "acrylic",
     machine_key: str = "hobby_500w",
@@ -180,7 +192,29 @@ def plan_part(
     decisions: list[str] = [
         f"stock: bbox del pezzo + {stock_allowance_mm:g} mm su X/Y (due raggi della fresa da profilo)"
     ]
+    # The plan reads the material, not only the part: roughing first, then every operation enters the
+    # surface the previous ones left.
+    state = MaterialState(stock)
     operations: list[Operation] = []
+    # The stage is behind a switch until it meets its acceptance criteria (plan M3): it still lets the
+    # cutter inside the islands (the boss), so the plan without it is the honest default.
+    if not roughing:
+        decisions.append("roughing: not enabled (M3 in progress, see PLAN_STOCK_AWARE_PLANNER.md)")
+    for operation in (
+        _plan_roughing(
+            analysis,
+            stock=stock,
+            state=state,
+            material=material_context,
+            material_key=material_key,
+            machine_key=machine_key,
+            decisions=decisions,
+        )
+        if roughing
+        else ()
+    ):
+        state.apply(operation.moves, operation.tool.to_profile())
+        operations.append(operation)
     contours: list[MachiningFeature] = []
     for feature in _features_in_order(analysis):
         if feature.kind is FeatureKind.CONTOUR:
@@ -195,6 +229,7 @@ def plan_part(
                 material=material_context,
                 material_key=material_key,
                 machine_key=machine_key,
+                state=state,
                 decisions=decisions,
             )
         elif feature.kind is FeatureKind.POCKET:
@@ -205,6 +240,7 @@ def plan_part(
             decisions.append(f"{feature.kind.value} {feature.id}: no strategy in planner v0, skipped")
             continue
         if operation is not None:
+            state.apply(operation.moves, operation.tool.to_profile())
             operations.append(operation)
 
     contour = _outer_contour(contours, decisions)
@@ -244,6 +280,117 @@ def plan_part(
 # ---------------------------------------------------------------------- strategies
 
 
+def _horizontal_levels(analysis: PartAnalysis, stock: StockBounds) -> tuple[float, ...]:
+    """Z of the horizontal faces of the part below the stock top, highest first.
+
+    The source is the recogniser: a ``face_planar`` feature whose bounding box has no Z extent *is* a
+    horizontal face, and its Z is the level. Nothing is inferred from the mesh.
+    """
+    levels: set[float] = set()
+    for graph in analysis.graphs:
+        if graph is None:
+            continue
+        for feature in graph.features:
+            if feature.kind is not FeatureKind.FACE_PLANAR:
+                continue
+            span = abs(feature.bbox_max[2] - feature.bbox_min[2])
+            if span > 1e-6:
+                continue
+            z = float(feature.bbox_min[2])
+            if stock.bottom_z + 1e-6 < z < stock.top_z - 1e-6:
+                levels.add(round(z, 6))
+    return tuple(sorted(levels, reverse=True))
+
+
+def _plan_roughing(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds,
+    state: MaterialState,
+    material: MaterialContext,
+    material_key: str,
+    machine_key: str,
+    decisions: list[str],
+) -> list[Operation]:
+    """Remove the stock above every horizontal level, outside the part's silhouette at that level.
+
+    One operation per level: the material between the level above and this one, in the region the stock
+    has and the part does not. The part's outline is passed as an island, so the cutter stays clear of it
+    and leaves `ROUGHING_ALLOWANCE_MM` for the finishing profile.
+    """
+    operations: list[Operation] = []
+    previous = float(stock.top_z)
+    rectangle = [
+        (stock.min_x, stock.min_y),
+        (stock.max_x, stock.min_y),
+        (stock.max_x, stock.max_y),
+        (stock.min_x, stock.max_y),
+    ]
+    for level in _horizontal_levels(analysis, stock):
+        depth = previous - level
+        if depth <= 1e-6:
+            previous = level
+            continue
+        # The material to remove at this level is everything *above* it: the section is probed just above
+        # the face, otherwise the face itself (the plate top, say) would be counted as material to keep.
+        probe_z = level + LEVEL_PROBE_MM
+        islands: list[tuple[tuple[float, float], ...]] = []
+        kept_area_mm2 = 0.0
+        for body in analysis.model.bodies:
+            for loop in cross_section(body, probe_z):
+                kept_area_mm2 += loop.signed_area_mm2
+                if not loop.is_hole:
+                    islands.append(tuple(loop.points))
+        if not islands:
+            decisions.append(f"roughing to z={level:.3f}: the part has no silhouette there, skipped")
+            previous = level
+            continue
+        tool_key, tool, tool_asset, reaches = _tool_for_depth(
+            previous - stock.bottom_z, material_key=material_key, machine_key=machine_key
+        )
+        if not reaches:
+            decisions.append(f"roughing to z={level:.3f}: no cutter reaches {depth:.1f} mm, skipped")
+            previous = level
+            continue
+        region_mm2 = (stock.max_x - stock.min_x) * (stock.max_y - stock.min_y) - kept_area_mm2
+        result = clear_area(
+            tool_asset,
+            material,
+            rectangle,
+            holes=tuple(islands),
+            settings=ClearingSettings(
+                depth_mm=depth,
+                stepdown_mm=0.5 * tool.diameter_mm,
+                stepover_mm=0.4 * tool.diameter_mm,
+                stock_allowance_mm=ROUGHING_ALLOWANCE_MM,
+                available_ramp_length_mm=_perimeter_mm(rectangle),
+                closed_pocket=False,
+                feature_kind="roughing",
+            ),
+        )
+        if not result.allowed:
+            decisions.append(f"roughing to z={level:.3f}: {result.warnings or result.entry.blocked_reasons}")
+            previous = level
+            continue
+        settings = _motion_settings(tool, stock, top_z=previous)
+        decisions.append(
+            f"roughing to z={level:.3f}: {region_mm2:.0f} mm² × {depth:.2f} mm with {tool_key}, "
+            f"{len(result.loops)} loops, {result.depth_passes} passes"
+        )
+        operations.append(
+            Operation(
+                kind=PlanKind.ROUGHING,
+                feature_id=f"roughing_z{level:.3f}",
+                tool=tool,
+                depth_mm=depth,
+                moves=clearing_moves(result, depth_mm=depth, settings=settings),
+                notes=(f"level z={level:.3f}", f"finishing allowance {ROUGHING_ALLOWANCE_MM:g} mm"),
+            )
+        )
+        previous = level
+    return operations
+
+
 def _plan_hole(
     feature: MachiningFeature,
     *,
@@ -253,6 +400,7 @@ def _plan_hole(
     material: MaterialContext,
     material_key: str,
     machine_key: str,
+    state: MaterialState,
     decisions: list[str],
 ) -> Operation | None:
     radius = feature.opening_radius_mm
@@ -263,7 +411,18 @@ def _plan_hole(
         decisions.append(f"hole {feature.id}: axis {feature.axis} is not Z, skipped (3-axis only)")
         return None
     diameter = 2.0 * radius
-    depth = _depth(feature, stock)
+    centre_xy = (
+        (feature.bbox_min[0] + feature.bbox_max[0]) * 0.5,
+        (feature.bbox_min[1] + feature.bbox_max[1]) * 0.5,
+    )
+    # Where the material actually is, not where the design face is: after the roughing pass a plate hole
+    # starts at the plate, not under 13 mm of stock.
+    entry_z = min(float(feature.bbox_max[2]), state.height_at(centre_xy[0], centre_xy[1]))
+    floor_z = float(feature.bbox_min[2])
+    depth = max(0.0, entry_z - floor_z)
+    if depth <= state.resolution_mm:
+        decisions.append(f"hole {feature.id}: already open at z={entry_z:.2f} (nothing left to cut), skipped")
+        return None
     chosen = _tool_for_hole(diameter, depth, material_key=material_key, machine_key=machine_key)
     if chosen is None:
         limit = HOLE_TOOL_DIAMETER_RATIO * diameter
@@ -287,7 +446,7 @@ def _plan_hole(
             feature_id=feature.id,
             tool=drill_tool,
             depth_mm=depth,
-            moves=_drill_moves(centre, depth=depth, top_z=float(feature.bbox_max[2]), stock=stock, tool=drill_tool),
+            moves=_drill_moves(centre, depth=depth, top_z=entry_z, stock=stock, tool=drill_tool),
             notes=(f"drill {drill}",),
         )
     # The catalogue does not carry a `helix_capable` flag for end mills, but boring a hole with a helix
