@@ -68,6 +68,18 @@ DEMO_JOBS: tuple[DemoJob, ...] = (
         tool_key="ball_12mm_demo",
         description="Parallel ball-nose passes with varying depth to expose scallops.",
     ),
+    DemoJob(
+        key="bull",
+        name="Bull-nose pocket · Ø6 r1",
+        tool_key="bull_6mm_r1",
+        description="Same raster pocket machined with a bull-nose cutter (corner radius).",
+    ),
+    DemoJob(
+        key="drill",
+        name="Drilling · Ø2 mm 118°",
+        tool_key="drill_2mm",
+        description="Six plunges with a drill point: conical bottom, cylindrical walls.",
+    ),
 )
 
 
@@ -184,6 +196,14 @@ def demo_moves(
             y += 2.0
             reverse = not reverse
         return moves
+    if demo_key == "drill":
+        holes: list[Move] = []
+        for x in (15.0, 30.0, 45.0):
+            for y in (14.0, 26.0):
+                holes.append(Move(MotionKind.PLUNGE, (x, y, 10.0), (x, y, 4.0), 200.0, "drill_2mm"))
+        return holes
+    if demo_key == "bull":
+        demo_key = "pocket"  # same raster path, different cutter
     if demo_key != "pocket":
         raise ValueError(f"unknown demo job: {demo_key}")
     x0, y0, x1, y1 = 14.0, 12.0, 40.0, 26.0

@@ -38,9 +38,11 @@ from PySide6.QtOpenGL import (
     QOpenGLVertexArrayObject,
 )
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
-from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QSlider, QToolBar
+from PySide6.QtWidgets import QApplication, QComboBox, QLabel, QMainWindow, QSlider, QToolBar
 
-from antcam_rc4.simulation.sdf3d import SdfGrid, stamp_array
+from antcam_rc4.simulation.demo import demo_jobs
+from antcam_rc4.simulation.profiles import RevolvedToolProfile
+from antcam_rc4.simulation.sdf3d import SdfGrid, segment_array
 from antcam_rc4.ui.camera import OrbitCamera
 
 GL_FLOAT = 0x1406
@@ -63,7 +65,7 @@ layout(local_size_x = 8, local_size_y = 8, local_size_z = 4) in;
 layout(r32f, binding = 0) uniform image3D u_sdf;
 
 uniform int u_mode;          // 0 = initialise stock box, 1 = carve tool stamps
-uniform sampler2D u_stamps;  // RGBA32F, one texel per stamp: (x, y, tip_z, radius)
+uniform sampler2D u_stamps;  // RGBA32F, 2 texels per primitive: (x0,y0,x1,y1), (tip_z,0,0,0)
 uniform int u_stamp_offset;
 uniform int u_stamp_count;
 
@@ -73,6 +75,10 @@ uniform vec3 u_min_corner;
 uniform float u_res;
 uniform vec3 u_stock_min;
 uniform vec3 u_stock_max;
+uniform int u_kind;
+uniform float u_tool_r;
+uniform float u_tool_a;
+uniform float u_tool_b;
 
 float box_sdf(vec3 p) {
     vec3 centre = 0.5 * (u_stock_min + u_stock_max);
@@ -81,14 +87,54 @@ float box_sdf(vec3 p) {
     return length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
 }
 
-float tool_sdf(vec3 p, vec4 stamp) {
-    // The cutter removes material from its tip upward with no upper bound: capping it at the stock
-    // top would leave a zero-level "lid" over the pocket that the ray marcher stops on.
-    float d_cap = length(p.xy - stamp.xy) - stamp.w;
-    float d_below = stamp.z - p.z;
-    float inside = max(d_cap, d_below);
-    float outside = length(max(vec2(d_cap, d_below), vec2(0.0)));
+float combine(float a, float b) {
+    float inside = max(a, b);
+    float outside = length(max(vec2(a, b), vec2(0.0)));
     return inside > 0.0 ? outside : inside;
+}
+
+// Signed distance to the tool solid for a radial distance ``radial`` from its axis and a height
+// ``dz`` above the tip.  u_kind: 0 flat, 1 ball, 2 bull, 3 vbit, 4 drill.  u_tool_r: radius.
+// u_tool_a: corner radius (bull) or tip radius (vbit).  u_tool_b: tan(half angle) for cones.
+float profile_sdf(float radial, float dz) {
+    float above = -dz;          // the cutter removes material upward without bound
+
+    if (u_kind == 0) return combine(radial - u_tool_r, above);
+
+    if (u_kind == 1) return combine(length(vec2(radial, dz - u_tool_r)) - u_tool_r, above);
+
+    if (u_kind == 2) {
+        float flat_radius = max(0.0, u_tool_r - u_tool_a);
+        float bottom = combine(radial - flat_radius, above);
+        float torus = length(vec2(radial - flat_radius, dz - u_tool_a)) - u_tool_a;
+        return min(bottom, combine(torus, above));
+    }
+
+    // vbit / drill: cone with a (possibly flat) tip
+    float tip_radius = (u_kind == 3) ? u_tool_a : 0.0;
+    float cone = (radial - tip_radius - u_tool_b * dz) / sqrt(1.0 + u_tool_b * u_tool_b);
+    float cone_part = combine(cone, above);
+    if (u_kind == 3) return cone_part;
+    // drill: cylindrical body above the conical point
+    float height = (u_tool_r - tip_radius) / max(u_tool_b, 1e-6);
+    float body = combine(combine(radial - u_tool_r, -dz), height - dz);
+    cone_part = combine(cone_part, dz - height);
+    return min(cone_part, body);
+}
+
+// Distance in XY from p to the segment a-b.
+float segment_distance(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    float dd = dot(ab, ab);
+    if (dd < 1e-12) return length(p - a);
+    float t = clamp(dot(p - a, ab) / dd, 0.0, 1.0);
+    return length(p - (a + t * ab));
+}
+
+// One carved primitive: the tool swept along a straight XY segment (exact swept volume).
+float swept_sdf(vec3 p, vec4 seg, float tip_z) {
+    float radial = segment_distance(p.xy, seg.xy, seg.zw);
+    return profile_sdf(radial, p.z - tip_z);
 }
 
 void main() {
@@ -102,8 +148,9 @@ void main() {
     } else {
         value = imageLoad(u_sdf, cell).r;
         for (int i = 0; i < u_stamp_count; i++) {
-            vec4 stamp = texelFetch(u_stamps, ivec2(0, u_stamp_offset + i), 0);
-            value = max(value, -tool_sdf(p, stamp));
+            vec4 seg = texelFetch(u_stamps, ivec2(0, u_stamp_offset + i), 0);
+            vec4 tip = texelFetch(u_stamps, ivec2(1, u_stamp_offset + i), 0);
+            value = max(value, -swept_sdf(p, seg, tip.x));
         }
     }
     imageStore(u_sdf, cell, vec4(value));
@@ -165,9 +212,12 @@ float trilinear_sdf(vec3 p) {
 }
 
 float sample_sdf(vec3 p) {
-    // Inside the grid: trilinear field. Outside: the distance to the grid box, so the field keeps
-    // being a usable lower bound for the march (no discontinuity at the boundary).
-    return max(trilinear_sdf(p), grid_box_dist(p));
+    // Inside the grid the trilinear field is the material distance. Outside, extend it with the
+    // distance to the grid box (a valid lower bound for the march) so there is no discontinuity
+    // at the boundary: taking the max everywhere would distort the field inside by the margin.
+    float outside = grid_box_dist(p);
+    if (outside > 0.0) return max(trilinear_sdf(p), outside);
+    return trilinear_sdf(p);
 }
 
 vec3 sdf_gradient(vec3 p) {
@@ -194,6 +244,14 @@ void main() {
         float d = sample_sdf(u_probe);
         float inside = (d < 0.0) ? 1.0 : 0.0;
         frag_color = vec4(inside, clamp(d * 0.05 + 0.5, 0.0, 1.0), 0.25, 1.0);
+        return;
+    }
+    if (u_debug == 6) { frag_color = vec4(0.5, 0.25, 0.125, 1.0); return; }
+    if (u_debug == 5) {
+        // 16-bit fixed-point encoding of the field for the CPU/GPU parity tool.
+        float v = clamp(sample_sdf(u_probe) / 40.0 + 0.5, 0.0, 1.0);
+        float x = v * 255.0;
+        frag_color = vec4(floor(x) / 255.0, x - floor(x), 0.0, 1.0);
         return;
     }
     vec2 ndc = gl_FragCoord.xy / u_resolution * 2.0 - 1.0;
@@ -249,18 +307,22 @@ void main() {
 class SdfGpuViewer(QOpenGLWidget):
     """Carve and render the SDF entirely on the GPU."""
 
-    def __init__(self, grid: SdfGrid, stamps: np.ndarray, top_z: float, tool_radius: float, parent=None) -> None:
+    def __init__(
+        self, grid: SdfGrid, primitives: np.ndarray, top_z: float, tool: RevolvedToolProfile, parent=None
+    ) -> None:
         super().__init__(parent)
         self.setMinimumSize(640, 480)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._camera = OrbitCamera()
         self._grid = grid
-        self._stamps = np.ascontiguousarray(stamps, dtype=np.float32)
+        self._primitives = np.ascontiguousarray(primitives, dtype=np.float32)
         self._top_z = float(top_z)
-        self._tool_radius = float(tool_radius)
+        self._tool = tool
+        self._tool_radius = float(tool.radius_mm)
         self._applied = 0
         self._pending_target = 0
         self._pending_reset = False
+        self._pending_tool = False
         self._debug_probe: tuple[float, float, float] | None = None
         self._debug_mode: int | None = None
         self._gl = None
@@ -286,7 +348,7 @@ class SdfGpuViewer(QOpenGLWidget):
 
     @property
     def total_stamps(self) -> int:
-        return int(self._stamps.shape[0])
+        return int(self._primitives.shape[0])
 
     def carve_to(self, target: int) -> None:
         """Request carving up to ``target`` stamps; applied on the next paint."""
@@ -342,26 +404,7 @@ class SdfGpuViewer(QOpenGLWidget):
             self._sdf_texture.setSize(self._grid.nx, self._grid.ny, self._grid.nz)
             self._sdf_texture.allocateStorage()
 
-            count = max(1, self.total_stamps)
-            self._stamp_texture = QOpenGLTexture(QOpenGLTexture.Target.Target2D)
-            self._stamp_texture.setFormat(QOpenGLTexture.TextureFormat.RGBA32F)
-            self._stamp_texture.setMinificationFilter(QOpenGLTexture.Filter.Nearest)
-            self._stamp_texture.setMagnificationFilter(QOpenGLTexture.Filter.Nearest)
-            self._stamp_texture.setSize(1, count)
-            self._stamp_texture.allocateStorage()
-            if self.total_stamps:
-                payload = np.concatenate(
-                    (
-                        self._stamps,
-                        np.full((self.total_stamps, 1), self._tool_radius, dtype=np.float32),
-                    ),
-                    axis=1,
-                )
-                self._stamp_texture.setData(
-                    QOpenGLTexture.PixelFormat.RGBA,
-                    QOpenGLTexture.PixelType.Float32,
-                    payload.tobytes(),  # type: ignore[invalid-argument-type]
-                )
+            self._upload_stamps()
         except Exception as exc:  # noqa: BLE001
             self._gl_error = f"{type(exc).__name__}: {exc}"
             self._ready = False
@@ -411,6 +454,42 @@ class SdfGpuViewer(QOpenGLWidget):
             raise RuntimeError(program.log())
         return program
 
+    def set_tool(self, tool: RevolvedToolProfile, primitives: np.ndarray) -> None:
+        """Switch cutter (and its stamp positions) without recreating the window."""
+        self._tool = tool
+        self._tool_radius = float(tool.radius_mm)
+        self._primitives = np.ascontiguousarray(primitives, dtype=np.float32)
+        self._pending_tool = True
+        self._pending_target = 0
+        self._applied = 0
+        self.update()
+
+    def _upload_stamps(self) -> None:
+        """(Re)create the primitive texture: two RGBA32F texels per swept segment.
+
+        Row i, texel 0 holds the segment ``(x0, y0, x1, y1)``; row i, texel 1 holds ``(tip_z, 0, 0, 0)``.
+        """
+        count = max(1, self.total_stamps)
+        if self._stamp_texture is not None and self._stamp_texture.height() != count:
+            self._stamp_texture.destroy()
+            self._stamp_texture = None
+        if self._stamp_texture is None:
+            self._stamp_texture = QOpenGLTexture(QOpenGLTexture.Target.Target2D)
+            self._stamp_texture.setFormat(QOpenGLTexture.TextureFormat.RGBA32F)
+            self._stamp_texture.setMinificationFilter(QOpenGLTexture.Filter.Nearest)
+            self._stamp_texture.setMagnificationFilter(QOpenGLTexture.Filter.Nearest)
+            self._stamp_texture.setSize(2, count)
+            self._stamp_texture.allocateStorage()
+        payload = np.zeros((count, 2, 4), dtype=np.float32)
+        if self.total_stamps:
+            payload[: self.total_stamps, 0, :4] = self._primitives[:, :4]
+            payload[: self.total_stamps, 1, 0] = self._primitives[:, 4]
+        self._stamp_texture.setData(
+            QOpenGLTexture.PixelFormat.RGBA,
+            QOpenGLTexture.PixelType.Float32,
+            payload.tobytes(),  # type: ignore[invalid-argument-type]
+        )
+
     def _init_sdf(self) -> None:
         gl = self._gl
         if gl is None or self._core is None or self._compute is None or self._sdf_texture is None:
@@ -442,6 +521,7 @@ class SdfGpuViewer(QOpenGLWidget):
         self._uniform_f3("u_min_corner", *self._grid.min_corner)
         self._uniform_f3("u_stock_min", b.min_x, b.min_y, b.bottom_z)
         self._uniform_f3("u_stock_max", b.max_x, b.max_y, b.top_z)
+        self._set_tool_uniforms()
         loc = program.uniformLocation(b"u_stamps")
         if loc >= 0:
             program.setUniformValue(loc, 0)
@@ -449,15 +529,23 @@ class SdfGpuViewer(QOpenGLWidget):
     def _carve_range(self, start: int, count: int) -> None:
         if self._core is None or self._compute is None or self._sdf_texture is None or count <= 0:
             return
-        chunk = self._stamps[start : start + count]
-        radius = self._tool_radius
+        chunk = self._primitives[start : start + count]
         res = self._grid.resolution_mm
         min_corner = self._grid.min_corner
-        ix0 = max(0, int(np.floor((chunk[:, 0].min() - radius - min_corner[0]) / res)))
-        ix1 = min(self._grid.nx, int(np.ceil((chunk[:, 0].max() + radius - min_corner[0]) / res)) + 1)
-        iy0 = max(0, int(np.floor((chunk[:, 1].min() - radius - min_corner[1]) / res)))
-        iy1 = min(self._grid.ny, int(np.ceil((chunk[:, 1].max() + radius - min_corner[1]) / res)) + 1)
-        iz0 = max(0, int(np.floor((chunk[:, 2].min() - min_corner[2]) / res)))
+        # Per-chunk footprint: cones grow with height, and a couple of voxels of margin keep the
+        # trilinear blend of the carved/uncarved boundary away from where the field matters.
+        radius = max(self._footprint_radius(float(tip)) for tip in chunk[:, 4]) + 2.0 * res
+        min_x = min(chunk[:, 0].min(), chunk[:, 2].min())
+        max_x = max(chunk[:, 0].max(), chunk[:, 2].max())
+        min_y = min(chunk[:, 1].min(), chunk[:, 3].min())
+        max_y = max(chunk[:, 1].max(), chunk[:, 3].max())
+        ix0 = max(0, int(np.floor((min_x - radius - min_corner[0]) / res)))
+        ix1 = min(self._grid.nx, int(np.ceil((max_x + radius - min_corner[0]) / res)) + 1)
+        iy0 = max(0, int(np.floor((min_y - radius - min_corner[1]) / res)))
+        iy1 = min(self._grid.ny, int(np.ceil((max_y + radius - min_corner[1]) / res)) + 1)
+        # Extend a few voxels below the tip: the material just under the cut floor must get the exact
+        # field (distance to the new floor), not the untouched stock value.
+        iz0 = max(0, int(np.floor((chunk[:, 4].min() - 4.0 * res - min_corner[2]) / res)))
         iz1 = min(self._grid.nz, int(np.ceil((self._grid.bounds.top_z - min_corner[2]) / res)) + 1)
         if ix0 >= ix1 or iy0 >= iy1 or iz0 >= iz1:
             return
@@ -475,6 +563,36 @@ class SdfGpuViewer(QOpenGLWidget):
         self._compute.release()
         if self._stamp_texture is not None:
             self._stamp_texture.release(0)
+
+    def _footprint_radius(self, tip_z: float) -> float:
+        """Largest radius the cutter can remove at the stock top for this tip height.
+
+        Flat/ball/bull are bounded by the shank radius; the cones of a V-bit or drill grow with
+        height, so the bounding box must use their radius at the stock top.
+        """
+        tool = self._tool
+        radius = float(tool.radius_mm)
+        if tool.kind not in {"vbit", "drill"}:
+            return radius
+        half = (tool.v_angle_deg or 60.0) * 0.5 if tool.kind == "vbit" else tool.drill_point_angle_deg * 0.5
+        tan_half = float(np.tan(np.radians(half)))
+        tip_radius = float(tool.tip_diameter_mm) * 0.5 if tool.kind == "vbit" else 0.0
+        height = max(0.0, self._grid.bounds.top_z - tip_z)
+        return max(radius, tip_radius + tan_half * height)
+
+    def _set_tool_uniforms(self) -> None:
+        tool = self._tool
+        kind = {"flat": 0, "ball": 1, "bull": 2, "vbit": 3, "drill": 4}[tool.kind]
+        param_a = float(tool.corner_radius_mm) if tool.kind == "bull" else float(tool.tip_diameter_mm) * 0.5
+        if tool.kind in {"vbit", "drill"}:
+            half = (tool.v_angle_deg or 60.0) * 0.5 if tool.kind == "vbit" else tool.drill_point_angle_deg * 0.5
+            param_b = float(np.tan(np.radians(half)))
+        else:
+            param_b = 0.0
+        self._uniform_i("u_kind", kind)
+        self._uniform_f("u_tool_r", float(tool.radius_mm))
+        self._uniform_f("u_tool_a", param_a)
+        self._uniform_f("u_tool_b", param_b)
 
     def _uniform_i(self, name: str, value: int) -> None:
         if self._compute is not None:
@@ -498,6 +616,12 @@ class SdfGpuViewer(QOpenGLWidget):
         gl = self._gl
         if gl is None:
             return
+        if self._ready and self._pending_tool:
+            self._upload_stamps()
+            self._init_sdf()
+            self._applied = 0
+            self._pending_target = 0
+            self._pending_tool = False
         if self._ready and self._pending_reset:
             self._init_sdf()
             self._applied = 0
@@ -616,17 +740,20 @@ class SdfGpuWindow(QMainWindow):
     def __init__(
         self,
         grid: SdfGrid,
-        stamps: np.ndarray,
+        primitives: np.ndarray,
         top_z: float,
-        tool_radius: float,
+        tool: RevolvedToolProfile,
         *,
         steps: int = 200,
         parent=None,
     ) -> None:
         super().__init__(parent)
-        self._total = int(stamps.shape[0])
+        self._grid = grid
+        self._top_z = top_z
+        self._steps = steps
+        self._total = int(primitives.shape[0])
         self._per_step = max(1, self._total // max(1, steps))
-        self._viewer = SdfGpuViewer(grid, stamps, top_z, tool_radius, self)
+        self._viewer = SdfGpuViewer(grid, primitives, top_z, tool, self)
         self.setCentralWidget(self._viewer)
         self.setWindowTitle("AntCAM RC4 — GPU SDF view")
         self.resize(1180, 760)
@@ -634,23 +761,52 @@ class SdfGpuWindow(QMainWindow):
         self._timer = QTimer(self)
         self._timer.setInterval(40)
         self._timer.timeout.connect(self._tick)
+
         toolbar = QToolBar("Machining", self)
         toolbar.setMovable(False)
         self._play_action = QAction("Play", self)
         self._play_action.triggered.connect(self.play)
         reset = QAction("Reset", self)
         reset.triggered.connect(self.reset)
+        self._demo_combo = QComboBox(self)
+        for job in demo_jobs():
+            self._demo_combo.addItem(job.name, job.key)
+        self._demo_combo.currentIndexChanged.connect(self._on_demo_changed)
         self._slider = QSlider(Qt.Orientation.Horizontal, self)
         self._slider.setRange(0, self._total)
         self._slider.valueChanged.connect(self._on_slider)
         toolbar.addAction(self._play_action)
         toolbar.addAction(reset)
+        toolbar.addWidget(self._demo_combo)
         toolbar.addWidget(self._slider)
         self.addToolBar(toolbar)
         self._status = QLabel(self)
         self.statusBar().addWidget(self._status, 1)
         self._viewer.fit_view()
         self._update_status(0)
+
+    def select_demo(self, key: str) -> None:
+        index = self._demo_combo.findData(key)
+        if index >= 0:
+            self._demo_combo.setCurrentIndex(index)
+
+    def _on_demo_changed(self, _index: int) -> None:
+        key = self._demo_combo.currentData()
+        if not key:
+            return
+        from antcam_rc4.simulation.demo import demo_session
+        from antcam_rc4.simulation.sdf3d import segment_array
+
+        stock, _, _, tool, moves = demo_session(demo_key=key, backend_name="heightfield")
+        primitives = segment_array(moves, chunk_mm=1.0)
+        self.pause()
+        self._total = int(primitives.shape[0])
+        self._per_step = max(1, self._total // max(1, self._steps))
+        self._slider.setRange(0, self._total)
+        self._slider.setValue(0)
+        self._viewer.set_tool(tool, primitives)
+        self._update_status(0)
+        self.setWindowTitle(f"AntCAM RC4 — GPU SDF view · {tool.kind} Ø{tool.diameter_mm:g} mm")
 
     def _update_status(self, applied: int) -> None:
         self._status.setText(f"stamps {applied}/{self._total}")
@@ -697,9 +853,9 @@ def main(argv: list[str] | None = None) -> int:
     from antcam_rc4.simulation.demo import demo_session
 
     parser = argparse.ArgumentParser(description="AntCAM GPU SDF view")
-    parser.add_argument("--demo", choices=["pocket", "vbit", "ball"], default="pocket")
-    parser.add_argument("--resolution", type=float, default=0.15)
-    parser.add_argument("--step", type=float, default=0.5)
+    parser.add_argument("--demo", choices=[job.key for job in demo_jobs()], default="pocket")
+    parser.add_argument("--resolution", type=float, default=0.1)
+    parser.add_argument("--step", type=float, default=1.0, help="segment length along the path (mm)")
     args = parser.parse_args(argv)
 
     fmt = QSurfaceFormat()
@@ -708,12 +864,11 @@ def main(argv: list[str] | None = None) -> int:
     QSurfaceFormat.setDefaultFormat(fmt)
 
     stock, _, _, tool, moves = demo_session(demo_key=args.demo, backend_name="heightfield")
-    if tool.kind != "flat":
-        raise SystemExit(f"the GPU SDF engine supports flat tools only, got {tool.kind!r}")
     grid = SdfGrid(stock, args.resolution)
-    stamps = stamp_array(moves, step_mm=args.step)
+    primitives = segment_array(moves, chunk_mm=args.step)
     app = QApplication.instance() or QApplication(sys.argv)
-    window = SdfGpuWindow(grid, stamps, stock.top_z, float(tool.radius_mm))
+    window = SdfGpuWindow(grid, primitives, stock.top_z, tool)
+    window.select_demo(args.demo)
     window.show()
     return app.exec()
 

@@ -103,6 +103,16 @@ uv run --project src\antcam_rc4 antcam-sim demo --out simulation_demo.json --png
 uv run --project src\antcam_rc4 antcam-sim-view --demo pocket
 ```
 
+## Simulazione SDF su GPU
+
+```bash
+.venv/bin/antcam-sdf-gpu --demo pocket --resolution 0.1
+```
+
+Carving in compute shader + rendering per-pixel; il selettore nella toolbar mostra gli esempi per
+tutti i bit (flat, ball, bull, V-bit, drill). Dettagli e misure: `docs/PLAN_GPU_SDF.md`,
+`docs/PLAN_SDF_NEXT.md`.
+
 ## Prossimi passi
 
 Vedi `docs/PLAN_RC4_STABILIZATION.md` (piano corrente) e `docs/STATUS.md` (stato dei moduli):

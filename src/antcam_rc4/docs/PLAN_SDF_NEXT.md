@@ -54,7 +54,63 @@ drill  : come vbit con half_angle = point_angle/2, tip_r = 0
 | `tests/test_sdf3d.py` | parità CPU: `tool_sdf` vs `RevolvedToolProfile.bottom_z` sulla superficie; volume rimosso per ball/bull/vbit entro il 20 % |
 | `ui/sdf_gpu_viewer.py` | rimozione del vincolo `tool.kind != "flat"` in `main()` |
 
-### 1.4 Criteri di accettazione
+### 1.4 Esito (2026-12-05)
+
+Implementato in `simulation/sdf3d.tool_sdf` (riferimento CPU) e nel compute shader
+(`u_kind`, `u_tool_r`, `u_tool_a`, `u_tool_b`); il texel di timbro è ora `(x, y, tip_z)`.
+
+| Tipo | Parità CPU↔GPU (max, banda ±1,5 voxel) | Tolleranza 0,075 mm |
+|---|---:|---|
+| flat | 0,017 mm | OK |
+| ball | 0,041 mm | OK |
+| bull | 0,004 mm | OK |
+| vbit | 0,004 mm | OK |
+| drill | 0,044 mm | OK |
+
+Test automatici: `tests/test_sdf3d.py::test_tool_sdf_zero_level_matches_the_profile` verifica che
+l'iso-superficie dell'SDF coincida con `RevolvedToolProfile.bottom_z` (< 5 µm) per tutti i tipi.
+Tool di parità riproducibile: `tools/sdf_parity.py`.
+
+Prestazioni (1180×760, passo 0,5 mm, risoluzione 0,15 mm):
+
+| Demo | Utensile | Timbri | Carving | Frame |
+|---|---|---:|---:|---:|
+| pocket | flat | 424 | 13,7 ms | 1,05 ms |
+| vbit | vbit 30° | 240 | 23,4 ms | 1,12 ms |
+| ball | ball Ø12 | 650 | 22,4 ms | 1,14 ms |
+
+Modello del drill: cono 118° **più corpo cilindrico** sopra il punto conico (altezza
+`(R - tip_r) / tan(half)`); senza il corpo il foro sarebbe una V. Aggiunte due demo in
+`simulation/demo.py`: `bull` (stessa tasca raster, utensile bull-nose) e `drill` (6 forature).
+
+La finestra `antcam-sdf-gpu` ha ora un **selettore di lavorazione** (pocket, V-bit, ball, bull,
+drill) che ricarica timbri e utensile a runtime, con risoluzione di default **0,1 mm**.
+
+### 1.6 Carve per-volume-spazzato (non a timbri puntuali)
+
+I timbri puntuali ogni 0,5 mm lasciavano **dentellature** tra un campione e il successivo (molto
+visibili sul V-bit, dove le pareti sono ripide). La carve ora usa il **volume spazzato della
+traslazione**: per un solido di rivoluzione con asse verticale traslato lungo un segmento XY, la
+distanza in un punto è la SDF del profilo valutata alla **distanza dal segmento** — quindi esatta,
+senza scallop tra campioni.
+
+- `simulation/sdf3d.segment_array(moves, chunk_mm)` → `(M, 5)` righe `(x0, y0, x1, y1, tip_z)`;
+- `simulation/sdf3d.tool_segment_sdf(...)` è il riferimento CPU;
+- il compute shader riceve 2 texel per primitiva `(x0,y0,x1,y1)` + `(tip_z,…)` e calcola
+  `profile_sdf(distanza_dal_segmento, z - tip_z)`;
+- chunk di 1 mm (invece di timbri da 0,5 mm): **meno primitive** (pocket 208 vs 424) e superficie esatta.
+
+Test: `test_swept_segment_leaves_no_scallops` verifica che il fondo sia esattamente alla quota
+della punta su tutto il passaggio, anche nei punti tra i confini dei chunk.
+
+Due correzioni necessarie emerse dal test:
+1. la regione di carve va estesa **4 voxel sotto la punta** (il materiale appena sotto il fondo
+   deve ricevere il campo esatto, non il valore di stock);
+2. il bounding box dei timbri deve usare il **footprint all'altezza del top stock**, non il raggio
+   del gambo: per V-bit e drill il cono è più largo di `radius_mm` (più 2 voxel di margine, per non
+   far cadere il blending trilineare del bordo dentro la banda utile).
+
+### 1.5 Criteri di accettazione
 
 1. **Parità CPU↔GPU**: su 64 punti campione, `|sdf_cpu - sdf_gpu| < 0,01 mm` per ciascun tipo
    (misurato con la modalità debug `u_debug == 1` del fragment shader, che restituisce il campo in un

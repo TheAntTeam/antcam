@@ -5,7 +5,14 @@ from __future__ import annotations
 import numpy as np
 
 from antcam_rc4.simulation import MotionKind, Move, RevolvedToolProfile, StockBounds
-from antcam_rc4.simulation.sdf3d import SdfGrid, carve_moves, stamp_array
+from antcam_rc4.simulation.sdf3d import (
+    SdfGrid,
+    carve_moves,
+    segment_array,
+    stamp_array,
+    tool_sdf,
+    tool_segment_sdf,
+)
 
 STOCK = StockBounds(0.0, 0.0, 60.0, 40.0, 10.0, 0.0)
 
@@ -44,3 +51,97 @@ def test_stamp_array_is_vectorized_and_covers_the_moves() -> None:
     assert np.allclose(stamps[:, 2], 6.0)
     assert stamps[0].tolist() == [10.0, 20.0, 6.0]
     assert stamps[-1].tolist() == [20.0, 20.0, 6.0]
+
+
+def _zero_level_z(tool, radius_offsets, tip_z: float = 7.0) -> list[float | None]:
+    """Find the tool surface z at each radial offset by scanning for the sign change of the SDF.
+
+    Returns ``None`` when the offset is outside the tool footprint (no crossing).
+    """
+    heights = np.arange(tip_z - 1.0, tip_z + 8.0, 0.002)
+    result: list[float | None] = []
+    for offset in radius_offsets:
+        values = tool_sdf(
+            np.full_like(heights, 10.0 + offset),
+            np.full_like(heights, 10.0),
+            heights,
+            tool,
+            10.0,
+            10.0,
+            tip_z,
+            10.0,
+        )
+        crossing = np.nonzero(np.signbit(values[:-1]) != np.signbit(values[1:]))[0]
+        result.append(float(heights[crossing[0]]) if crossing.size else None)
+    return result
+
+
+def test_tool_sdf_zero_level_matches_the_profile() -> None:
+    """The SDF isosurface must coincide with the tool profile used by the rest of the CAM."""
+    cases = [
+        (RevolvedToolProfile("flat", 6.0), [0.0, 1.0, 2.5]),
+        (RevolvedToolProfile("ball", 6.0), [0.0, 1.0, 2.5]),
+        (RevolvedToolProfile("bull", 6.0, corner_radius_mm=1.5), [0.0, 1.0, 2.0, 2.5]),
+        (RevolvedToolProfile("vbit", 6.0, v_angle_deg=60.0), [0.0, 1.0, 2.0]),
+        (RevolvedToolProfile("drill", 6.0, drill_point_angle_deg=118.0), [0.0, 1.0, 2.0]),
+    ]
+    for tool, offsets in cases:
+        surface = _zero_level_z(tool, offsets)
+        for offset, got in zip(offsets, surface, strict=True):
+            want = float(tool.bottom_z(7.0, np.array([offset]), np.array([0.0]))[0])
+            if not np.isfinite(want):
+                continue
+            assert got is not None, f"{tool.kind}: no isosurface at r={offset}"
+            assert abs(got - want) < 5e-3, f"{tool.kind} r={offset}: {got:.4f} != {want:.4f}"
+
+
+def test_tool_sdf_is_negative_inside_and_positive_outside() -> None:
+    tool = RevolvedToolProfile("ball", 6.0)
+    inside = float(tool_sdf(np.array([10.0]), np.array([10.0]), np.array([7.5]), tool, 10.0, 10.0, 7.0, 10.0)[0])
+    outside = float(tool_sdf(np.array([12.0]), np.array([10.0]), np.array([7.5]), tool, 10.0, 10.0, 7.0, 10.0)[0])
+    above = float(tool_sdf(np.array([10.0]), np.array([10.0]), np.array([14.0]), tool, 10.0, 10.0, 7.0, 10.0)[0])
+    assert inside < 0.0
+    assert outside > 0.0
+    assert above > 0.0
+
+
+def test_segment_array_splits_moves_and_keeps_the_deepest_tip() -> None:
+    moves = [Move(MotionKind.CUT, (10.0, 20.0, 6.0), (13.0, 20.0, 6.0), 800.0)]
+    segments = segment_array(moves, chunk_mm=1.0)
+    assert segments.shape == (3, 5)
+    assert segments[0].tolist() == [10.0, 20.0, 11.0, 20.0, 6.0]
+    assert segments[-1, 2] == 13.0
+    # Consecutive chunks join exactly: no gap, no overlap of the swept volumes.
+    assert segments[0, 2] == segments[1, 0]
+    assert segments[1, 2] == segments[2, 0]
+
+    plunge = [Move(MotionKind.PLUNGE, (15.0, 14.0, 10.0), (15.0, 14.0, 4.0), 200.0)]
+    deep = segment_array(plunge, chunk_mm=1.0)
+    assert deep.shape == (1, 5)
+    assert deep[0, 4] == 4.0  # the stamp height is the deepest point
+
+
+def test_swept_segment_leaves_no_scallops() -> None:
+    """A translation sweep must give a flat floor along the whole pass, not one ridge per sample.
+
+    With discrete stamps the floor between sample positions sits above the tip; the swept segment
+    is exact, so every point on the centreline has its surface exactly at the tip height.
+    """
+    tool = RevolvedToolProfile("flat", 3.175)
+    segments = segment_array(
+        [Move(MotionKind.CUT, (10.0, 20.0, 6.0), (20.0, 20.0, 6.0), 800.0)],
+        chunk_mm=1.0,
+    )
+    xs = np.linspace(10.5, 19.5, 37)  # between chunk boundaries, where stamps would scallop
+    for x in xs:
+        d = float(
+            tool_segment_sdf(
+                np.array([x]),
+                np.array([20.0]),
+                np.array([6.0]),
+                tool,
+                tuple(segments[min(9, int(x - 10.0))]),
+                10.0,
+            )[0]
+        )
+        assert abs(d) < 1e-9, f"x={x}: floor is {d:.6f} mm off the tip height"

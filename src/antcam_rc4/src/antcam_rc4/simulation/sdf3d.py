@@ -16,7 +16,16 @@ import numpy as np
 from antcam_rc4.simulation.contracts import Move, StockBounds
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
-__all__ = ["SdfGrid", "box_sdf", "carve_moves", "carve_stages", "stamp_array", "tool_sdf"]
+__all__ = [
+    "SdfGrid",
+    "box_sdf",
+    "carve_moves",
+    "carve_stages",
+    "segment_array",
+    "stamp_array",
+    "tool_segment_sdf",
+    "tool_sdf",
+]
 
 
 class SdfGrid:
@@ -57,6 +66,49 @@ def box_sdf(x: np.ndarray, y: np.ndarray, z: np.ndarray, bounds: StockBounds) ->
     return outside + inside
 
 
+def _combine(d_a: np.ndarray, d_b: np.ndarray) -> np.ndarray:
+    """Exact distance for ``inside = a and b`` given the two member distances (CSG intersection)."""
+    inside = np.maximum(d_a, d_b)
+    outside = np.sqrt(np.maximum(d_a, 0.0) ** 2 + np.maximum(d_b, 0.0) ** 2)
+    return np.where(inside > 0.0, outside, inside)
+
+
+def _profile_sdf(radial: np.ndarray, dz: np.ndarray, tool: RevolvedToolProfile) -> np.ndarray:
+    """Tool solid as a function of the radial distance to its axis and the height above the tip."""
+    radius = float(tool.radius_mm)
+    above = -dz  # negative above the tip: the cutter removes upward without bound
+
+    if tool.kind == "flat":
+        return _combine(radial - radius, above)
+
+    if tool.kind == "ball":
+        return _combine(np.sqrt(radial**2 + (dz - radius) ** 2) - radius, above)
+
+    if tool.kind == "bull":
+        corner = float(tool.corner_radius_mm)
+        flat_radius = max(0.0, radius - corner)
+        bottom = _combine(radial - flat_radius, above)
+        torus = np.sqrt((radial - flat_radius) ** 2 + (dz - corner) ** 2) - corner
+        return np.minimum(bottom, _combine(torus, above))
+
+    if tool.kind in {"vbit", "drill"}:
+        half_angle = (
+            float(tool.v_angle_deg or 60.0) * 0.5 if tool.kind == "vbit" else float(tool.drill_point_angle_deg) * 0.5
+        )
+        k = float(np.tan(np.radians(half_angle)))
+        tip_radius = float(tool.tip_diameter_mm) * 0.5 if tool.kind == "vbit" else 0.0
+        cone = (radial - tip_radius - k * dz) / float(np.sqrt(1.0 + k * k))
+        cone_part = _combine(cone, above)
+        if tool.kind == "vbit":
+            return cone_part
+        # A drill has a cylindrical body above the conical point: cap the cone at the shank radius.
+        height = (radius - tip_radius) / k if k > 0.0 else 0.0
+        body = _combine(_combine(radial - radius, -dz), height - dz)
+        return np.minimum(_combine(cone_part, dz - height), body)
+
+    raise ValueError(f"unsupported tool kind: {tool.kind!r}")
+
+
 def tool_sdf(
     x: np.ndarray,
     y: np.ndarray,
@@ -67,14 +119,46 @@ def tool_sdf(
     tip_z: float,
     top_z: float,
 ) -> np.ndarray:
-    """Exact signed distance to a flat-end vertical cylinder (negative inside the removed volume)."""
-    radius = float(tool.radius_mm)
-    d2d = np.hypot(x - cx, y - cy) - radius
-    dz_top = z - top_z
-    dz_bot = tip_z - z
-    d = np.maximum(d2d, np.maximum(dz_top, dz_bot))
-    outside = np.sqrt(np.maximum(d2d, 0.0) ** 2 + np.maximum(np.maximum(dz_top, dz_bot), 0.0) ** 2)
-    return np.where(d > 0.0, outside, d)
+    """Signed distance to the tool solid at one position (negative inside the removed volume)."""
+    return _profile_sdf(np.hypot(x - cx, y - cy), z - tip_z, tool)
+
+
+def _segment_distance(
+    x: np.ndarray,
+    y: np.ndarray,
+    x0: float,
+    y0: float,
+    x1: float,
+    y1: float,
+) -> np.ndarray:
+    """Distance in XY from each point to the segment (0, 0)-(1, 1) style projection."""
+    abx = x1 - x0
+    aby = y1 - y0
+    denominator = abx * abx + aby * aby
+    if denominator <= 1e-18:
+        return np.hypot(x - x0, y - y0)
+    t = np.clip(((x - x0) * abx + (y - y0) * aby) / denominator, 0.0, 1.0)
+    return np.hypot(x - (x0 + t * abx), y - (y0 + t * aby))
+
+
+def tool_segment_sdf(
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    tool: RevolvedToolProfile,
+    segment: tuple[float, float, float, float, float],
+    top_z: float,
+) -> np.ndarray:
+    """Signed distance to the volume swept by the tool along one straight XY segment.
+
+    For a solid of revolution around a vertical axis, translating the tool along a horizontal
+    segment gives a swept solid whose distance at ``p`` is the profile evaluated at the radial
+    distance from ``p`` to the segment: this is the exact swept volume, so consecutive segments
+    join without scallops (unlike discrete stamp positions).
+    """
+    x0, y0, x1, y1, tip_z = segment
+    radial = _segment_distance(x, y, x0, y0, x1, y1)
+    return _profile_sdf(radial, z - tip_z, tool)
 
 
 def _stamp(grid: SdfGrid, tool: RevolvedToolProfile, cx: float, cy: float, tip_z: float) -> None:
@@ -125,8 +209,9 @@ def stamp_array(
     cutting = [move for move in moves if move.is_cutting and move.length_mm > 1e-12]
     if not cutting:
         return np.zeros((0, 3), dtype=np.float32)
-    starts = np.array([(m.start[0], m.start[1], m.start[2]) for m in cutting], dtype=np.float64)
-    ends = np.array([(m.end[0], m.end[1], m.end[2]) for m in cutting], dtype=np.float64)
+    # The stamp height is the deepest point of the move, so a plunge carves down to its end.
+    starts = np.array([(m.start[0], m.start[1], min(m.start[2], m.end[2])) for m in cutting], dtype=np.float64)
+    ends = np.array([(m.end[0], m.end[1], min(m.start[2], m.end[2])) for m in cutting], dtype=np.float64)
     counts = np.maximum(1, np.ceil(np.hypot(ends[:, 0] - starts[:, 0], ends[:, 1] - starts[:, 1]) / step_mm)).astype(
         np.int64
     )
@@ -138,6 +223,38 @@ def stamp_array(
     return np.concatenate(pieces, axis=0).astype(np.float32)
 
 
+def segment_array(
+    moves: tuple[Move, ...] | list[Move],
+    chunk_mm: float = 1.0,
+) -> np.ndarray:
+    """Split the cut moves into short segments: ``(M, 5)`` rows of ``(x0, y0, x1, y1, tip_z)``.
+
+    Each row is the exact swept volume of that portion of the path, so carving consecutive rows
+    reproduces the real machined surface with no scallops between samples. The height is the
+    deepest point of the move (a plunge carves down to its end).
+    """
+    rows: list[list[float]] = []
+    for move in moves:
+        if not move.is_cutting or move.length_mm <= 1e-12:
+            continue
+        tip_z = float(min(move.start[2], move.end[2]))
+        length = float(np.hypot(move.end[0] - move.start[0], move.end[1] - move.start[1]))
+        count = max(1, int(np.ceil(length / chunk_mm)))
+        for index in range(count):
+            t0 = index / count
+            t1 = (index + 1) / count
+            rows.append(
+                [
+                    move.start[0] + (move.end[0] - move.start[0]) * t0,
+                    move.start[1] + (move.end[1] - move.start[1]) * t0,
+                    move.start[0] + (move.end[0] - move.start[0]) * t1,
+                    move.start[1] + (move.end[1] - move.start[1]) * t1,
+                    tip_z,
+                ]
+            )
+    return np.asarray(rows, dtype=np.float32).reshape(-1, 5)
+
+
 def carve_moves(
     grid: SdfGrid,
     moves: tuple[Move, ...] | list[Move],
@@ -146,8 +263,6 @@ def carve_moves(
     step_mm: float = 1.0,
 ) -> None:
     """Subtract every move's swept volume by stamping the tool at regular intervals."""
-    if tool.kind != "flat":
-        raise ValueError(f"3D SDF engine supports flat tools only for now, got {tool.kind!r}")
     for cx, cy, tip_z in _stamps(moves, step_mm):
         _stamp(grid, tool, cx, cy, tip_z)
 
@@ -162,8 +277,6 @@ def carve_stages(
     stages: int = 40,
 ) -> list[np.ndarray]:
     """Return SDF snapshots at increasing carve progress, for continuous machining playback."""
-    if tool.kind != "flat":
-        raise ValueError(f"3D SDF engine supports flat tools only for now, got {tool.kind!r}")
     stamps = _stamps(moves, step_mm)
     grid = SdfGrid(bounds, resolution_mm)
     snapshots: list[np.ndarray] = []
