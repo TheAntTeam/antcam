@@ -14,6 +14,7 @@ dependencies = [
     "PySide6==6.8.3",
     "shapely>=2",
     "antcam-solidcraft",
+    "scikit-image>=0.26.0",
 ]
 
 [project.scripts]
