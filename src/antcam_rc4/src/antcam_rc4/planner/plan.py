@@ -268,6 +268,18 @@ def plan_part(
             state.apply(operation.moves, operation.tool.to_profile())
             operations.append(operation)
 
+    operations.extend(
+        _plan_wall_finishing(
+            analysis,
+            stock=stock,
+            state=state,
+            material=material_context,
+            material_key=material_key,
+            machine_key=machine_key,
+            decisions=decisions,
+        )
+    )
+
     operation = _plan_surface_finishing(
         analysis,
         stock=stock,
@@ -316,6 +328,86 @@ def plan_part(
 
 
 # ---------------------------------------------------------------------- strategies
+
+
+def _plan_wall_finishing(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds,
+    state: MaterialState,
+    material: MaterialContext,
+    material_key: str,
+    machine_key: str,
+    decisions: list[str],
+) -> list[Operation]:
+    """Finish the vertical walls, one pass per roughing level, at zero stock allowance.
+
+    The roughing pass leaves half a millimetre on every wall on purpose, and its step-down shows as a
+    staircase. A profile pass around each level's silhouette removes both: the cutter runs one radius
+    outside the section, so the wall is cut exactly where the part is.
+    """
+    from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
+
+    tool_key, tool, tool_asset, reaches = _tool_for_depth(
+        float(stock.top_z - stock.bottom_z), material_key=material_key, machine_key=machine_key
+    )
+    if not reaches:
+        decisions.append("wall finishing: no cutter reaches the stock, skipped")
+        return []
+    levels = _roughing_levels(analysis, stock, 0.5 * tool.diameter_mm)
+    if not levels:
+        return []
+    operations: list[Operation] = []
+    previous = float(stock.top_z)
+    # The last level is the floor band: the outside wall there belongs to the through profile, which is
+    # planned after this pass. Cutting it here would duplicate it at a different offset.
+    for level in levels[:-1]:
+        depth = previous - level
+        previous = level
+        if depth <= 1e-6:
+            continue
+        for body in analysis.model.bodies:
+            for loop in cross_section(body, level + LEVEL_PROBE_MM):
+                if loop.is_hole or loop.area_mm2 < 4.0 * tool.diameter_mm * tool.diameter_mm:
+                    continue
+                result = finish_contour(
+                    tool_asset,
+                    material,
+                    list(loop.points),
+                    settings=FinishingSettings(
+                        depth_mm=depth,
+                        stepdown_mm=depth,
+                        stock_allowance_mm=0.0,
+                        available_ramp_length_mm=loop.length_mm,
+                        closed_pocket=False,
+                        feature_kind="wall",
+                        outside_profile=True,
+                    ),
+                )
+                if not result.allowed:
+                    decisions.append(f"wall finishing z={level:.2f}: {result.warnings or result.entry.blocked_reasons}")
+                    continue
+                settings = _motion_settings(tool, stock, top_z=level + depth)
+                moves = finishing_moves(result, depth_mm=depth, settings=settings)
+                if not moves:
+                    continue
+                operations.append(
+                    Operation(
+                        kind=PlanKind.FINISHING,
+                        feature_id=f"wall_z{level:.3f}",
+                        tool=tool,
+                        depth_mm=depth,
+                        moves=moves,
+                        notes=(f"wall at z={level:.3f}", "stock allowance 0"),
+                    )
+                )
+    if operations:
+        cut_length = sum(operation.length_mm for operation in operations)
+        decisions.append(
+            f"wall finishing: {len(operations)} profile passes with {tool_key}, "
+            f"{cut_length:.0f} mm of path, allowance 0"
+        )
+    return operations
 
 
 def _plan_surface_finishing(

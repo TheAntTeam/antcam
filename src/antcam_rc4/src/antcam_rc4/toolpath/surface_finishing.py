@@ -48,6 +48,9 @@ class SurfaceFinishingSettings:
     """Above this gradient a face is a wall, not a slope: a ball would only rub it, the flat mill cuts it."""
     sample_mm: float | None = None
     """Sampling along a scan line; one grid cell when not given."""
+    cross_pass: bool = True
+    """Raster twice, along X and along Y. A single direction leaves directional scallops, and the second
+    pass at the same stepover halves the cusp where the slope runs across it."""
 
     def __post_init__(self) -> None:
         if self.scallop_mm <= 0.0:
@@ -131,6 +134,57 @@ def _cut(moves: list[Move], start, end, settings: SurfaceFinishingSettings):
     return end
 
 
+def _raster_pass(
+    moves: list[Move],
+    position,
+    *,
+    xs: np.ndarray,
+    ys: np.ndarray,
+    centre: np.ndarray,
+    mask: np.ndarray,
+    material_heights: np.ndarray | None,
+    step_cells: int,
+    sample_cells: int,
+    along_x: bool,
+    settings: SurfaceFinishingSettings,
+    clearance_z: float,
+):
+    """One raster direction (along X or along Y), zig-zag; returns the position it ends at."""
+    # Along X the lines are the grid rows, along Y they are the columns.
+    lines = ys.size if along_x else xs.size
+    for index, line in enumerate(range(0, lines, step_cells)):
+        strip = mask[line, :] if along_x else mask[:, line]
+        runs = _runs(strip)
+        if not runs:
+            continue
+        zigzag = 1 if index % 2 == 0 else -1
+        for start, stop in runs:
+            cells = list(range(start, stop, sample_cells))
+            if cells[-1] != stop - 1:
+                cells.append(stop - 1)
+            if zigzag < 0:
+                cells.reverse()
+            first = cells[0]
+            row, column = (line, first) if along_x else (first, line)
+            x, y = float(xs[column]), float(ys[row])
+            z = float(centre[row, column])
+            # Approach: up, across, then down to one safe gap above *the material that is still there*
+            # (the roughing staircase), and feed the rest.
+            approach = z + settings.safe_gap_mm
+            if material_heights is not None:
+                approach = max(approach, float(material_heights[row, column]) + settings.safe_gap_mm)
+            position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
+            position = _rapid(moves, position, (x, y, clearance_z), settings)
+            position = _rapid(moves, position, (x, y, approach), settings)
+            position = _cut(moves, position, (x, y, z), settings)
+            for cell in cells:
+                row, column = (line, cell) if along_x else (cell, line)
+                target = (float(xs[column]), float(ys[row]), float(centre[row, column]))
+                position = _cut(moves, position, target, settings)
+            position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
+    return position
+
+
 def finish_surface(
     grid: HeightGrid,
     *,
@@ -143,13 +197,15 @@ def finish_surface(
 
     ``material_heights`` is what the stock still has over the same grid: the descent stops above it, so a
     rapid never lands inside the staircase the roughing pass left. The last millimetres are a feed.
+    ``cross_pass`` runs the raster a second time along the other axis: one direction leaves scallops
+    aligned with it, and the crossing pass halves the cusp where the slope runs across.
     """
     heights = np.asarray(grid.heights, dtype=np.float64)
     if heights.size == 0:
         return ()
     stepover = settings.stepover_mm or scallop_stepover_mm(tool_radius_mm, settings.scallop_mm)
     gradient = slope(heights, grid.resolution_mm)
-    # A surface to finish: it exists (a hole does not) and it is not a wall.
+    # A surface to finish: it exists (a hole does not), it is not flat and it is not a wall.
     mask = (
         np.isfinite(heights)
         & np.isfinite(gradient)
@@ -158,42 +214,30 @@ def finish_surface(
     )
     if not mask.any():
         return ()
-    centre = drop_cutter(np.where(mask, heights, NO_PART), tool_radius_mm, grid.resolution_mm)
-    xs, ys = grid.x, grid.y
     if material_heights is not None and np.shape(material_heights) != heights.shape:
         raise ValueError("material_heights must have the shape of the grid")
+    centre = drop_cutter(np.where(mask, heights, NO_PART), tool_radius_mm, grid.resolution_mm)
     step_cells = max(1, int(round(stepover / grid.resolution_mm)))
     sample_cells = max(1, int(round((settings.sample_mm or grid.resolution_mm) / grid.resolution_mm)))
 
     moves: list[Move] = []
-    position = (float(xs[0]), float(ys[0]), clearance_z)
-    for index, row in enumerate(range(0, ys.size, step_cells)):
-        runs = _runs(mask[row])
-        if not runs:
-            continue
-        direction = 1 if index % 2 == 0 else -1
-        for start, stop in runs:
-            columns = list(range(start, stop, sample_cells))
-            if columns[-1] != stop - 1:
-                columns.append(stop - 1)
-            if direction < 0:
-                columns.reverse()
-            y = float(ys[row])
-            first = columns[0]
-            z = float(centre[row, first])
-            # Approach: up, across, then down to one safe gap above *the material that is still there*
-            # (the roughing staircase), and feed the rest.
-            approach = z + settings.safe_gap_mm
-            if material_heights is not None:
-                approach = max(approach, float(material_heights[row, first]) + settings.safe_gap_mm)
-            position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
-            position = _rapid(moves, position, (float(xs[first]), y, clearance_z), settings)
-            position = _rapid(moves, position, (float(xs[first]), y, approach), settings)
-            position = _cut(moves, position, (float(xs[first]), y, z), settings)
-            for column in columns:
-                target = (float(xs[column]), y, float(centre[row, column]))
-                position = _cut(moves, position, target, settings)
-            position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
+    position = (float(grid.x[0]), float(grid.y[0]), clearance_z)
+    directions = (True, False) if settings.cross_pass else (True,)
+    for along_x in directions:
+        position = _raster_pass(
+            moves,
+            position,
+            xs=grid.x,
+            ys=grid.y,
+            centre=centre,
+            mask=mask,
+            material_heights=material_heights,
+            step_cells=step_cells,
+            sample_cells=sample_cells,
+            along_x=along_x,
+            settings=settings,
+            clearance_z=clearance_z,
+        )
     if moves and position[2] < clearance_z:
         position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
     return tuple(moves)

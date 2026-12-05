@@ -349,5 +349,29 @@ Risultato sulle facce oblique del flange (4 464 celle): **rest mediano 0,00 mm**
 **0**, rest oltre tolleranza **6** celle. Totale del piano: **146 322 mm³** su 148 172, 0 collisioni,
 12 operazioni.
 
-Restano da fare per chiudere la finitura: **pareti verticali** (fresa piatta, `finish_contour` a
-sovrametallo 0 per livello, che toglie lo 0,5 mm lasciato dalla sgrossatura) e i raccordi parete-fondo.
+### Finitura delle pareti e passate incrociate (fatto)
+
+- **Pareti verticali** (`_plan_wall_finishing`): un profilo per livello (15 · 12 · 9 · 6), esterno alla
+  sagoma di quel livello, **sovrametallo 0** → toglie i gradoni della sgrossatura e lo 0,5 mm lasciato
+  apposta. Il livello del fondo è escluso: è la fascia che lavora il profilo passante, e duplicarla a un
+  altro offset produceva un taglio a 0 in mezzo alla piastra (gouge 0 dopo la correzione).
+- **Passate incrociate** (`SurfaceFinishingSettings.cross_pass = True`): il raster gira due volte, lungo X
+  e lungo Y, allo stesso passo. Una sola direzione lascia scanalature allineate ad essa; l'incrocio dimezza
+  la cuspide dove la pendenza è trasversale.
+
+Misura finale (state 1 mm, superficie del pezzo a 0,5 mm):
+
+| regione | celle | rest mediano | note |
+|---|---|---|---|
+| pareti (pendenza > 8) | 492 | **0,00 mm** | gradoni tolti |
+| oblique (0,05–8) | 4 464 | **−0,02 mm** | cuspide 0,02 |
+| gouge | — | **0** | a 1 mm, la cella dello stato |
+
+Piano completo: **16 operazioni** (5 sgrossatura + 5 fori + 4 pareti + 1 superficie + profilo),
+**147 055 mm³** su 148 172, **0 collisioni**, piano in 1,8 s.
+
+Fonte per il passo: carta KB `formula_scallop` («Ball-nose scallop height» — `h ≈ ae²/(8R)`, invertita) —
+coerente con la formula esatta usata nel motore (0,502 vs 0,504 mm a cuspide 0,02 su Ø3.175).
+
+Restano: i raccordi parete-fondo (una sfera Ø3.175 non entra in un raccordo stretto; servirebbe un
+utensile più piccolo, fuori dai Ø ammessi) e la scelta automatica della direzione del raster per faccia.
