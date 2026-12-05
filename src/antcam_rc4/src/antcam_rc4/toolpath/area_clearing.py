@@ -55,13 +55,18 @@ class ClearingSettings:
 
 @dataclass(frozen=True, slots=True)
 class ClearingLoop:
-    """One closed tool-center loop."""
+    """One closed tool-center loop.
+
+    ``region_index`` names the connected piece of the cleared region this loop belongs to: two loops of
+    different regions are separated by an island, so linking them in the cut would cross the part.
+    """
 
     points: tuple[Point2, ...]
     kind: Literal["outer", "island"]
     pass_index: int
     area_mm2: float
     length_mm: float
+    region_index: int = 0
 
     @property
     def start(self) -> Point2:
@@ -241,7 +246,7 @@ def clear_area(
     pass_index = 0
     while not current.is_empty and pass_index < settings.max_loops:
         before = current.area
-        for polygon in _polygons(current):
+        for region_index, polygon in enumerate(_polygons(current)):
             if polygon.area < settings.min_loop_area_mm2:
                 continue
             oriented = orient(polygon, sign=1.0)
@@ -256,6 +261,7 @@ def clear_area(
                         pass_index=pass_index,
                         area_mm2=float(Polygon(exterior).area),
                         length_mm=_loop_length(exterior),
+                        region_index=region_index,
                     )
                 )
             for interior in oriented.interiors:
@@ -268,6 +274,7 @@ def clear_area(
                             pass_index=pass_index,
                             area_mm2=float(Polygon(island).area),
                             length_mm=_loop_length(island),
+                            region_index=region_index,
                         )
                     )
         next_region = current.buffer(-stepover, quad_segs=settings.quad_segs, join_style=2)

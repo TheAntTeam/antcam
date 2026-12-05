@@ -358,14 +358,19 @@ def _plan_roughing(
     ]
     operations: list[Operation] = []
     previous = float(stock.top_z)
+    floor_level = levels[-1]
     for level in levels:
         depth = previous - level
         if depth <= 1e-6:
             previous = level
             continue
-        # The material to remove at this level is everything *above* it: the section is probed just above
-        # the face, otherwise the face itself (the plate top, say) would be counted as material to keep.
-        probe_z = level + LEVEL_PROBE_MM
+        # What must be kept at this level is the part *with the finishing allowance*: probing below the
+        # level keeps a skin over a slanted face, which a Z-level pass would otherwise cut into (the step
+        # boundary of the section falls inside the part). Vertical walls are unaffected: their section is
+        # the same at either height.
+        # On the floor the face is horizontal: probing at the level itself cuts it exactly, and a skin
+        # there would be a floor left a step high with no finishing pass planned for it.
+        probe_z = level + LEVEL_PROBE_MM if level == floor_level else level - ROUGHING_ALLOWANCE_MM + LEVEL_PROBE_MM
         islands: list[tuple[tuple[float, float], ...]] = []
         kept_area_mm2 = 0.0
         for body in analysis.model.bodies:

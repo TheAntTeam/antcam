@@ -183,7 +183,18 @@ isole". **Dipende da**: M1, M2.
 - `rapid_through_material` = 0 su tutte le operazioni di sgrossatura;
 - il profilo e i fori restano pianificabili (nessuna regressione sugli altri test).
 
-**Stato: fatto e attivo** — `roughing=True` è il default. I livelli non sono solo le facce orizzontali: una
+**Stato: fatto e attivo** — `roughing=True` è il default. **Misura di gouge: 0 colonne** (ray casting della
+quota del pezzo per colonna contro lo stato simulato: nessuna cella supera 1 mm di pezzo asportato). Due
+difetti trovati proprio con quella misura, entrambi corretti:
+
+1. il **collegamento in taglio** fra loop di **regioni disconnesse** attraversava l'isola (il braccio): la
+   `ClearingLoop` porta ora `region_index` e si collega in taglio solo dentro la stessa regione, altrimenti
+   ritira. Era questo il percorso che attraversava il pezzo;
+2. una passata a quota z tagliava anche dove la superficie inclinata stava sopra z: la sagoma da tenere è
+   ora interrogata **0,5 mm sotto** il livello (il sovrametallo di finitura), tranne sull'ultimo livello —
+   faccia orizzontale — dove si taglia esattamente alla quota.
+
+I livelli non sono solo le facce orizzontali: una
 faccia inclinata (braccio, smusso) non ha un livello suo, quindi la passata scende a **0,5 Ø** (3 mm) e la
 approva a gradoni, con la sagoma di *quel* livello a decidere cosa è pezzo. Sul flange: **5 livelli**
 (15 · 12 · 9 · 6 · 5 mm) e i bracci scendono a gradoni invece di restare a 18 mm. Sequenza sullo stato:

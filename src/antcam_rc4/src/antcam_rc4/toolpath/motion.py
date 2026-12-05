@@ -131,9 +131,14 @@ def _loops_to_moves(
     from_z = float(settings.top_z)
     for level_z in levels:
         ordered = order_loops(list(loops), start_point=start_xy)
+        previous_region = ordered[0].region_index if ordered else 0
         for loop_index, loop in enumerate(ordered):
             start = (float(loop.start[0]), float(loop.start[1]))
-            if loop_index == 0:
+            # Linking in the cut is only safe inside one connected region: between two of them there is an
+            # island, and a straight link would cut across it.
+            same_region = loop.region_index == previous_region
+            previous_region = loop.region_index
+            if loop_index == 0 or not same_region:
                 # Rapid policy between *levels*: straight up, across at the clearance plane, then straight
                 # down to the surface above the cut, and feed the last gap (a rapid that lands on the cut
                 # surface touches material at speed).
