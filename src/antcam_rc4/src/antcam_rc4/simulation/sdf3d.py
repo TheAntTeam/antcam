@@ -16,7 +16,7 @@ import numpy as np
 from antcam_rc4.simulation.contracts import Move, StockBounds
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
-__all__ = ["SdfGrid", "box_sdf", "carve_moves", "carve_stages", "tool_sdf"]
+__all__ = ["SdfGrid", "box_sdf", "carve_moves", "carve_stages", "stamp_array", "tool_sdf"]
 
 
 class SdfGrid:
@@ -112,6 +112,30 @@ def _stamps(moves: tuple[Move, ...] | list[Move], step_mm: float) -> list[tuple[
                 )
             )
     return out
+
+
+def stamp_array(
+    moves: tuple[Move, ...] | list[Move],
+    step_mm: float = 1.0,
+) -> np.ndarray:
+    """Vectorized tool stamp positions along the cut moves, as an (M, 3) float32 array.
+
+    ``step_mm`` is the sampling interval along each move's XY length.
+    """
+    cutting = [move for move in moves if move.is_cutting and move.length_mm > 1e-12]
+    if not cutting:
+        return np.zeros((0, 3), dtype=np.float32)
+    starts = np.array([(m.start[0], m.start[1], m.start[2]) for m in cutting], dtype=np.float64)
+    ends = np.array([(m.end[0], m.end[1], m.end[2]) for m in cutting], dtype=np.float64)
+    counts = np.maximum(1, np.ceil(np.hypot(ends[:, 0] - starts[:, 0], ends[:, 1] - starts[:, 1]) / step_mm)).astype(
+        np.int64
+    )
+    pieces: list[np.ndarray] = []
+    for index in range(len(starts)):
+        count = int(counts[index])
+        t = np.linspace(0.0, 1.0, count + 1)[:, None]
+        pieces.append(starts[index] + (ends[index] - starts[index]) * t)
+    return np.concatenate(pieces, axis=0).astype(np.float32)
 
 
 def carve_moves(

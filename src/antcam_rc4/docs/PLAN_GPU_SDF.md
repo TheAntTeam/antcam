@@ -61,6 +61,40 @@ che mette davvero sotto carico la GPU ed è la strada dei verificatori commercia
   e causava gli artefatti), oppure con "enhanced sphere tracing". Rendering per-pixel, GPU-bound,
   zero mesh/upload. Più semplice di B ma sensibile alla qualità dell'SDF.
 
+## 3b. Applicato: pipeline GPU-residente (`antcam-sdf-gpu`)
+
+Implementato `ui/sdf_gpu_viewer.py`:
+
+- SDF in **texture 3D `r32f`** (image unit 0);
+- **init e carving in compute shader** (`imageLoad`/`imageStore`, dispatch sulla sola bbox dei
+  timbri): nessuna griglia Python, nessun passaggio di dati sul bus;
+- rendering **per-pixel** con sphere tracing e **interpolazione trilineare manuale** del campo
+  (8 `texelFetch`), quindi indipendente dal filtro float dell'hardware;
+- normali dal gradiente analitico del campo trilineare (h = 1 voxel) → nessun rumore per-pixel;
+- playback: ogni tick fa dispatch dei timbri successivi → la lavorazione è continua e GPU-bound.
+
+Misure (pocket demo, 1180×760, AMD Radeon 760M / Mesa):
+
+| Risoluzione | Voxel | Carving (una volta) | Frame |
+|---|---:|---:|---:|
+| 0.20 mm | 3.3 M | 8 ms | 1.1 ms |
+| 0.15 mm | 7.8 M | 11 ms | 1.1 ms |
+| 0.10 mm | 25.4 M | 27 ms | 1.3 ms |
+
+Confronto con la pipeline CPU precedente (marching cubes + espansione + upload): ~200–350 ms/frame
+→ **~1.1 ms/frame** (≈200×), e il carving non è più ricostruito per frame.
+
+Bug risolti durante il port:
+1. il cilindro utensile era limitato alla quota del top stock → lasciava un "coperchio" di livello
+   zero sopra la tasca (la superficie non veniva rimossa); ora taglia verso l'alto senza limite;
+2. `sample_sdf` discontinuo al bordo della griglia → normali NaN/rumorose; ora
+   `max(trilineare, distanza dalla griglia)`;
+3. `QOpenGLWidget + QOpenGLExtraFunctions` va in segfault: le funzioni GL 4.3 si ottengono con
+   `QOpenGLVersionFunctionsFactory.get(profile, context)`;
+4. `makeCurrent()/doneCurrent()` dentro `paintGL` causavano crash: il carving gira nel paint, dove
+   il contesto è già corrente;
+5. `setUniformValue` non ha overload per ivec3 → uniform `vec3` e conversione in shader.
+
 ## 4. Piano consigliato
 
 1. **A1 + A3** (1–2 giorni): decimazione adattiva + render indicizzato → risoluzione 0,15 mm

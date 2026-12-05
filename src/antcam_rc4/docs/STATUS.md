@@ -31,6 +31,9 @@
 | `calculators/` | integrato (CLI) | 1.122 | `test_calculators.py` | `antcam-calc`; non collegato a un planner |
 | `tooling/` | integrato (CLI) | 1.295 | `test_tooling.py` | `antcam-tool`; usura e sostituzione |
 | `knowledge/` | integrato (CLI) | 978 | `test_knowledge.py` | `antcam-kb`, SQLite FTS5 |
+| `simulation/sdf3d.py` | testato | ~190 | `test_sdf3d.py` | motore SDF 3D (box + utensile, CSG), snapshot di lavorazione |
+| `ui/sdf_viewer.py` (`antcam-sdf-view`) | integrato | ~380 | smoke | mesh marching cubes dall'SDF (raster) |
+| `ui/sdf_gpu_viewer.py` (`antcam-sdf-gpu`) | integrato | ~560 | smoke | **SDF su GPU**: carving in compute shader + rendering per-pixel |
 | Job / Stock / WCS / Machine | assente | | | fase 5 |
 | Planner (feature → operazioni) | assente | | | fase 5 |
 | Motion layer (loop 2D → `Move`) | assente | | | fase 5 |
@@ -49,6 +52,10 @@
 | CI | `ci.yml` (ruff, ty, pytest), `kernel.yml` (cargo test su modifiche al kernel) |
 
 ## Follow-up noti
+
+- Motore SDF: prossimi step in `PLAN_SDF_NEXT.md` (profili ball/bull/V-bit/drill, gouge, rest,
+  collisioni portautensile, backend `sdf` + ADR-003).
+
 
 - **Densità mesh** del mesher kernel su cilindri e piani (es. cilindro 48k triangoli contro 1,4k di OCP):
   parametri adattivi o intervento sul mesher (`reports/kernel/STEP_IMPORT_BENCH.md`).
