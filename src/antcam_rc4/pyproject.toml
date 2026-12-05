@@ -23,6 +23,7 @@ antcam-calc = "antcam_rc4.calculators.cli:main"
 antcam-tool = "antcam_rc4.tooling.cli:main"
 antcam-sim = "antcam_rc4.simulation.cli:main"
 antcam-sim-view = "antcam_rc4.ui.simulation_viewer:main"
+antcam-gpu-view = "antcam_rc4.ui.gpu_heightfield_viewer:main"
 
 [project.optional-dependencies]
 knowledge = ["pypdf>=5"]
