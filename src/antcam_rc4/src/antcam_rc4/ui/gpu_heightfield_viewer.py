@@ -1,15 +1,12 @@
-"""GPU heightfield view: the Z-map lives in a float32 texture, the mesh is static.
+"""GPU 2.5D material view: analytic per-pixel surface, no grid.
 
-The stock surface is a grid mesh uploaded once; per frame only the heightfield texture is
-updated. The vertex shader displaces z from the texture and the fragment shader reconstructs
-the normal from the texture gradient, so curved edges and walls shade smoothly without a
-per-frame CPU mesh build. No per-cell Python objects.
+The tool moves are packed into a small float texture and the fragment shader evaluates the material
+surface **analytically at every screen pixel** (distance to each move's swept segment + the tool's
+bottom profile). This gives perfectly smooth curved edges at screen resolution — no stair-stepping,
+no per-cell Python objects, and the whole evaluation is GPU-parallel.
 
-PySide6 6.12 notes (worked around here):
-- ``QOpenGLTexture``/``QOpenGLFramebufferObject`` live in ``PySide6.QtOpenGL`` (not QtGui);
-- raw ``glGenTextures``/``glTexImage2D``/``glDrawElements`` bindings are broken, so the texture
-  is managed by ``QOpenGLTexture`` (upload through a pixel-unpack buffer) and drawing uses
-  expanded non-indexed vertices via ``glDrawArrays``.
+PySide6 notes: ``QOpenGLTexture`` lives in ``PySide6.QtOpenGL``; scalar uniforms must use
+``setUniformValue1f``; texture upload is client-side via ``setData(..., bytes)``.
 """
 
 from __future__ import annotations
@@ -29,8 +26,9 @@ from PySide6.QtOpenGL import (
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QSlider, QToolBar
 
-from antcam_rc4.simulation.backends.heightfield import HeightfieldSnapshot
-from antcam_rc4.simulation.demo import build_demo_timeline, demo_jobs
+from antcam_rc4.simulation.analytic import pack_moves
+from antcam_rc4.simulation.contracts import StockBounds
+from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.ui.camera import OrbitCamera
 
 GL_FLOAT = 0x1406
@@ -41,75 +39,91 @@ GL_DEPTH_BUFFER_BIT = 0x0100
 
 _VERTEX = """
 #version 330 core
-layout(location = 0) in vec2 a_ij;
-uniform sampler2D u_height;
-uniform float u_res;
-uniform vec2 u_origin;
-uniform vec2 u_cells;
+layout(location = 0) in vec2 a_xy;
 uniform mat4 u_mvp;
-out vec2 v_uv;
+uniform float u_top_z;
+out vec2 v_xy;
 void main() {
-    vec2 xy = u_origin + (a_ij + 0.5) * u_res;
-    vec2 uv = a_ij / (u_cells - 1.0);
-    v_uv = uv;
-    float z = texture(u_height, uv).r;
-    gl_Position = u_mvp * vec4(xy.x, xy.y, z, 1.0);
+    v_xy = a_xy;
+    gl_Position = u_mvp * vec4(a_xy.x, a_xy.y, u_top_z, 1.0);
 }
 """
 
 _FRAGMENT = """
 #version 330 core
-in vec2 v_uv;
-uniform sampler2D u_height;
-uniform float u_res;
+in vec2 v_xy;
+uniform sampler2D u_moves;
+uniform int u_move_count;
 uniform float u_top_z;
-uniform vec2 u_cells;
+uniform mat4 u_mvp;
 uniform vec3 u_light_dir;
 out vec4 frag_color;
-void main() {
-    vec2 texel = 1.0 / (u_cells - 1.0);
-    float z  = texture(u_height, v_uv).r;
-    float zl = texture(u_height, v_uv - vec2(texel.x, 0.0)).r;
-    float zr = texture(u_height, v_uv + vec2(texel.x, 0.0)).r;
-    float zd = texture(u_height, v_uv - vec2(0.0, texel.y)).r;
-    float zu = texture(u_height, v_uv + vec2(0.0, texel.y)).r;
-    float dx = (zr - zl) / (2.0 * u_res);
-    float dy = (zu - zd) / (2.0 * u_res);
-    vec3 n = normalize(vec3(-dx, -dy, 1.0));
-    if (length(vec2(dx, dy)) > 1.0) {
-        n = normalize(vec3(-dx, -dy, 0.0));  // fake vertical wall on steep steps
+
+float seg_dist(vec2 p, vec2 a, vec2 b) {
+    vec2 ab = b - a;
+    float d = dot(ab, ab);
+    if (d < 1e-12) return length(p - a);
+    float t = clamp(dot(p - a, ab) / d, 0.0, 1.0);
+    return length(p - (a + t * ab));
+}
+
+float bottom_z(float r, float tip_z, float radius, float kind, float p1, float p2) {
+    if (kind < 0.5) return tip_z;  // flat
+    if (kind < 1.5) return tip_z + radius - sqrt(max(0.0, radius * radius - r * r));  // ball
+    if (kind < 2.5) {  // bull
+        if (r <= p1) return tip_z;
+        float cr = r - p1;
+        return tip_z + p2 - sqrt(max(0.0, p2 * p2 - cr * cr));
     }
+    if (kind < 3.5) return tip_z + max(0.0, r - p1) / p2;  // vbit
+    return tip_z + r / p2;  // drill
+}
+
+float surface_z(vec2 xy) {
+    float z = u_top_z;
+    for (int i = 0; i < u_move_count; i++) {
+        vec4 m0 = texelFetch(u_moves, ivec2(0, i), 0);
+        vec4 m1 = texelFetch(u_moves, ivec2(1, i), 0);
+        vec4 m2 = texelFetch(u_moves, ivec2(2, i), 0);
+        float radius = m1.y;
+        float r = seg_dist(xy, m0.xy, m0.zw);
+        if (r <= radius) {
+            z = min(z, bottom_z(r, m1.x, radius, m1.z, m1.w, m2.x));
+        }
+    }
+    return z;
+}
+
+void main() {
+    float z = surface_z(v_xy);
+    vec4 clip = u_mvp * vec4(v_xy.x, v_xy.y, z, 1.0);
+    gl_FragDepth = (clip.z / clip.w) * 0.5 + 0.5;
+
+    vec3 dx = vec3(dFdx(v_xy.x), dFdx(v_xy.y), dFdx(z));
+    vec3 dy = vec3(dFdy(v_xy.x), dFdy(v_xy.y), dFdy(z));
+    vec3 n = normalize(cross(dx, dy));
+    if (n.z < 0.0) n = -n;
+
     float diff = max(dot(n, normalize(-u_light_dir)), 0.0);
     vec3 base = (z < u_top_z - 1e-3) ? vec3(0.95, 0.57, 0.20) : vec3(0.52, 0.67, 0.82);
-    float higher = max(max(zl, zr), max(zu, zd));
-    float ao = 1.0 - 0.7 * clamp((higher - z) / (2.0 * u_res), 0.0, 1.0);
-    vec3 color = base * ao * (0.30 + 0.82 * diff);
+    vec3 color = base * (0.30 + 0.82 * diff);
     frag_color = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
 }
 """
 
 
-def static_grid_vertices(ny: int, nx: int) -> np.ndarray:
-    """Non-indexed (i, j) cell indices for a grid of quads, two triangles per 2x2 block."""
-    i, j = np.meshgrid(np.arange(nx - 1), np.arange(ny - 1))
-    a = np.stack((i, j), axis=-1)
-    b = a + np.array([1, 0], dtype=np.int64)
-    c = a + np.array([1, 1], dtype=np.int64)
-    d = a + np.array([0, 1], dtype=np.int64)
-    # np.stack (not np.concatenate): keep the six vertices of each 2x2 block interleaved so
-    # glDrawArrays sees (a,b,c) and (a,c,d) triangles, not runs of collinear points.
-    return np.stack((a, b, c, a, c, d), axis=-2).reshape(-1, 2).astype(np.float32)
-
-
-class GpuHeightfieldViewer(QOpenGLWidget):
-    """Render a ``HeightfieldSnapshot`` from a static grid + a float32 height texture."""
+class GpuAnalyticViewer(QOpenGLWidget):
+    """Render the analytic 2.5D surface; the tool path is played move by move."""
 
     def __init__(self, parent=None) -> None:
         super().__init__(parent)
         self.setMinimumSize(640, 480)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self._camera = OrbitCamera()
-        self._snapshot: HeightfieldSnapshot | None = None
+        self._moves: np.ndarray | None = None
+        self._stock: StockBounds | None = None
+        self._tool: RevolvedToolProfile | None = None
+        self._move_count = 0
         self._gl = None
         self._ready = False
         self._gl_error: str | None = None
@@ -117,7 +131,6 @@ class GpuHeightfieldViewer(QOpenGLWidget):
         self._vao: QOpenGLVertexArrayObject | None = None
         self._vbo: QOpenGLBuffer | None = None
         self._texture: QOpenGLTexture | None = None
-        self._mesh_vertex_count = 0
         self._last_mouse = None
         self._drag_mode: str | None = None
 
@@ -125,24 +138,29 @@ class GpuHeightfieldViewer(QOpenGLWidget):
     def error(self) -> str | None:
         return self._gl_error
 
-    def set_snapshot(self, snapshot: HeightfieldSnapshot, *, fit: bool = False) -> None:
-        self._snapshot = snapshot
+    def set_state(self, moves: np.ndarray, stock: StockBounds, tool: RevolvedToolProfile, *, fit: bool = False) -> None:
+        self._moves = moves
+        self._stock = stock
+        self._tool = tool
         if self._ready:
             self.makeCurrent()
-            self._upload_texture(snapshot)
+            self._upload_moves(moves)
             self.doneCurrent()
         if fit:
             self.fit_view()
         self.update()
 
+    def set_move_count(self, count: int) -> None:
+        self._move_count = max(0, min(count, len(self._moves) if self._moves is not None else 0))
+        self.update()
+
     def fit_view(self) -> None:
-        if self._snapshot is None:
+        if self._stock is None:
             return
         aspect = self.width() / max(self.height(), 1)
-        bounds = self._snapshot.bounds
         self._camera.fit(
-            (bounds.min_x, bounds.min_y, bounds.bottom_z),
-            (bounds.max_x, bounds.max_y, bounds.top_z),
+            (self._stock.min_x, self._stock.min_y, self._stock.bottom_z),
+            (self._stock.max_x, self._stock.max_y, self._stock.top_z),
             aspect,
         )
         self.update()
@@ -157,9 +175,9 @@ class GpuHeightfieldViewer(QOpenGLWidget):
             self._vbo = QOpenGLBuffer(QOpenGLBuffer.Type.VertexBuffer)
             self._vbo.create()
             self._texture = QOpenGLTexture(QOpenGLTexture.Target.Target2D)
-            self._texture.setFormat(QOpenGLTexture.TextureFormat.R16F)
-            self._texture.setMinificationFilter(QOpenGLTexture.Filter.Linear)
-            self._texture.setMagnificationFilter(QOpenGLTexture.Filter.Linear)
+            self._texture.setFormat(QOpenGLTexture.TextureFormat.RGBA16F)
+            self._texture.setMinificationFilter(QOpenGLTexture.Filter.Nearest)
+            self._texture.setMagnificationFilter(QOpenGLTexture.Filter.Nearest)
             self._texture.setWrapMode(QOpenGLTexture.WrapMode.ClampToEdge)
         except Exception as exc:  # noqa: BLE001
             self._gl_error = f"{type(exc).__name__}: {exc}"
@@ -168,9 +186,9 @@ class GpuHeightfieldViewer(QOpenGLWidget):
         if self._gl is not None:
             self._gl.glEnable(GL_DEPTH_TEST)
         self._ready = True
-        if self._snapshot is not None:
-            self._upload_mesh(self._snapshot)
-            self._upload_texture(self._snapshot)
+        self._upload_quad()
+        if self._moves is not None:
+            self._upload_moves(self._moves)
 
     def _compile(self, vertex_source: str, fragment_source: str) -> QOpenGLShaderProgram:
         program = QOpenGLShaderProgram()
@@ -178,19 +196,29 @@ class GpuHeightfieldViewer(QOpenGLWidget):
             raise RuntimeError(program.log())
         if not program.addShaderFromSourceCode(QOpenGLShader.ShaderTypeBit.Fragment, fragment_source):
             raise RuntimeError(program.log())
-        program.bindAttributeLocation("a_ij", 0)
+        program.bindAttributeLocation("a_xy", 0)
         if not program.link():
             raise RuntimeError(program.log())
         return program
 
-    def _upload_mesh(self, snapshot: HeightfieldSnapshot) -> None:
-        ny, nx = snapshot.z.shape
-        data = static_grid_vertices(ny, nx)
-        self._mesh_vertex_count = len(data)
+    def _upload_quad(self) -> None:
+        if self._stock is None:
+            return
+        quad = np.array(
+            [
+                [self._stock.min_x, self._stock.min_y],
+                [self._stock.max_x, self._stock.min_y],
+                [self._stock.max_x, self._stock.max_y],
+                [self._stock.min_x, self._stock.min_y],
+                [self._stock.max_x, self._stock.max_y],
+                [self._stock.min_x, self._stock.max_y],
+            ],
+            dtype=np.float32,
+        )
         if self._vao is not None and self._vbo is not None and self._program is not None:
             self._vao.bind()
             self._vbo.bind()
-            self._vbo.allocate(data.tobytes(), data.nbytes)
+            self._vbo.allocate(quad.tobytes(), quad.nbytes)
             self._program.bind()
             self._program.enableAttributeArray(0)
             self._program.setAttributeBuffer(0, GL_FLOAT, 0, 2, 2 * 4)
@@ -198,17 +226,17 @@ class GpuHeightfieldViewer(QOpenGLWidget):
             self._vbo.release()
             self._vao.release()
 
-    def _upload_texture(self, snapshot: HeightfieldSnapshot) -> None:
+    def _upload_moves(self, moves: np.ndarray) -> None:
         if self._texture is None:
             return
-        z = np.ascontiguousarray(snapshot.z, dtype=np.float16)
-        ny, nx = z.shape
-        if self._texture.width() != nx or self._texture.height() != ny:
-            self._texture.setSize(nx, ny)
+        # moves: (N, 3, 4) -> texture (3 wide, N tall) RGBA16F.
+        data = np.ascontiguousarray(moves, dtype=np.float16)
+        count = data.shape[0]
+        if self._texture.width() != 3 or self._texture.height() != count:
+            self._texture.setSize(3, count)
             self._texture.allocateStorage()
-        # PySide6 6.12: setData accepts bytes (client-side upload), even though the stub says int.
-        data = z.tobytes()
-        self._texture.setData(QOpenGLTexture.PixelFormat.Red, QOpenGLTexture.PixelType.Float16, data)  # type: ignore[invalid-argument-type]
+        flat = data.reshape(-1)
+        self._texture.setData(QOpenGLTexture.PixelFormat.RGBA, QOpenGLTexture.PixelType.Float16, flat.tobytes())  # type: ignore[invalid-argument-type]
 
     def paintGL(self) -> None:
         gl = self._gl
@@ -218,26 +246,21 @@ class GpuHeightfieldViewer(QOpenGLWidget):
         gl.glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT)
         gl.glViewport(0, 0, self.width(), self.height())
         gl.glEnable(GL_DEPTH_TEST)
-        if not self._ready or self._snapshot is None or self._mesh_vertex_count == 0:
+        if not self._ready or self._moves is None or self._stock is None or self._tool is None:
             return
         if self._program is None or self._vao is None or self._texture is None:
             return
         aspect = self.width() / max(self.height(), 1)
         mvp = self._camera.view_projection(aspect)
-        snapshot = self._snapshot
-        bounds = snapshot.bounds
-        ny, nx = snapshot.z.shape
         self._texture.bind(0)
         self._program.bind()
-        self._set_i("u_height", 0)
-        self._set_f("u_res", snapshot.resolution_mm)
-        self._set_f2("u_origin", bounds.min_x, bounds.min_y)
-        self._set_f2("u_cells", float(nx), float(ny))
-        self._set_f("u_top_z", bounds.top_z)
+        self._set_i("u_moves", 0)
+        self._set_i("u_move_count", self._move_count)
+        self._set_f("u_top_z", self._stock.top_z)
         self._set_f3("u_light_dir", -0.45, -0.65, -1.0)
         self._set_matrix("u_mvp", mvp)
         self._vao.bind()
-        gl.glDrawArrays(GL_TRIANGLES, 0, self._mesh_vertex_count)
+        gl.glDrawArrays(GL_TRIANGLES, 0, 6)
         self._vao.release()
         self._program.release()
         self._texture.release(0)
@@ -252,21 +275,13 @@ class GpuHeightfieldViewer(QOpenGLWidget):
         if self._program is not None:
             location = self._program.uniformLocation(name.encode("ascii"))
             if location >= 0:
-                self._program.setUniformValue(location, value)
+                self._program.setUniformValue(location, int(value))
 
     def _set_f(self, name: str, value: float) -> None:
         if self._program is not None:
             location = self._program.uniformLocation(name.encode("ascii"))
             if location >= 0:
-                # PySide6 setUniformValue(location, float) generates GL_INVALID_OPERATION; use the
-                # dedicated scalar overload instead.
                 self._program.setUniformValue1f(location, float(value))
-
-    def _set_f2(self, name: str, x: float, y: float) -> None:
-        if self._program is not None:
-            location = self._program.uniformLocation(name.encode("ascii"))
-            if location >= 0:
-                self._program.setUniformValue(location, float(x), float(y))
 
     def _set_f3(self, name: str, x: float, y: float, z: float) -> None:
         if self._program is not None:
@@ -302,20 +317,21 @@ class GpuHeightfieldViewer(QOpenGLWidget):
         return QSize(960, 720)
 
 
-class GpuHeightfieldWindow(QMainWindow):
-    """Play a heightfield timeline by updating only the height texture."""
+class GpuAnalyticWindow(QMainWindow):
+    """Play the tool path: each step applies one more move to the analytic surface."""
 
-    def __init__(self, timeline, tool, parent=None) -> None:
+    def __init__(self, moves, stock, tool, parent=None) -> None:
         super().__init__(parent)
-        self._timeline = timeline
+        self._packed = pack_moves(moves, tool)
+        self._total = len(self._packed)
         self._index = 0
-        self._viewer = GpuHeightfieldViewer(self)
+        self._viewer = GpuAnalyticViewer(self)
         self.setCentralWidget(self._viewer)
-        self.setWindowTitle("AntCAM RC4 — GPU heightfield view")
+        self.setWindowTitle("AntCAM RC4 — analytic GPU view")
         self.resize(1180, 760)
 
         self._timer = QTimer(self)
-        self._timer.setInterval(max(16, int(timeline.frame_interval_s * 1000.0)))
+        self._timer.setInterval(250)
         self._timer.timeout.connect(self._tick)
 
         toolbar = QToolBar("Simulation", self)
@@ -325,7 +341,7 @@ class GpuHeightfieldWindow(QMainWindow):
         self._reset_action = QAction("Reset", self)
         self._reset_action.triggered.connect(self.reset)
         self._slider = QSlider(Qt.Orientation.Horizontal, self)
-        self._slider.setRange(0, max(0, len(timeline.frames) - 1))
+        self._slider.setRange(0, self._total)
         self._slider.valueChanged.connect(self._on_slider)
         toolbar.addAction(self._play_action)
         toolbar.addAction(self._reset_action)
@@ -334,24 +350,23 @@ class GpuHeightfieldWindow(QMainWindow):
         self._status = QLabel(self)
         self.statusBar().addWidget(self._status, 1)
 
-        self._show_frame(0, fit=True)
+        self._viewer.set_state(self._packed, stock, tool, fit=True)
+        self._show(0)
 
-    def _show_frame(self, index: int, *, fit: bool = False) -> None:
-        index = max(0, min(index, len(self._timeline.frames) - 1))
-        self._index = index
-        frame = self._timeline.frames[index]
-        self._viewer.set_snapshot(frame.snapshot, fit=fit)
+    def _show(self, index: int) -> None:
+        self._index = max(0, min(index, self._total))
+        self._viewer.set_move_count(self._index)
         self._slider.blockSignals(True)
-        self._slider.setValue(index)
+        self._slider.setValue(self._index)
         self._slider.blockSignals(False)
-        self._status.setText(f"frame {index + 1}/{len(self._timeline.frames)} · volume {frame.volume_mm3:.0f} mm³")
+        self._status.setText(f"moves {self._index}/{self._total}")
 
     def _on_slider(self, value: int) -> None:
-        self._show_frame(value)
+        self._show(value)
 
     def play(self) -> None:
-        if self._index >= len(self._timeline.frames) - 1:
-            self._show_frame(0)
+        if self._index >= self._total:
+            self._show(0)
         self._timer.start()
         self._play_action.setText("Pause")
         self._play_action.triggered.disconnect()
@@ -365,28 +380,26 @@ class GpuHeightfieldWindow(QMainWindow):
 
     def reset(self) -> None:
         self.pause()
-        self._show_frame(0, fit=True)
+        self._show(0)
 
     def _tick(self) -> None:
-        if self._index >= len(self._timeline.frames) - 1:
+        if self._index >= self._total:
             self.pause()
             return
-        self._show_frame(self._index + 1)
+        self._show(self._index + 1)
 
 
 def main(argv: list[str] | None = None) -> int:
     import argparse
 
-    parser = argparse.ArgumentParser(description="AntCAM GPU heightfield view (demo jobs)")
-    parser.add_argument("--demo", choices=[job.key for job in demo_jobs()], default="pocket")
-    parser.add_argument("--min-cell", type=float, default=0.1)
-    parser.add_argument("--step", type=float, default=4.0)
+    from antcam_rc4.simulation.demo import demo_session
+
+    parser = argparse.ArgumentParser(description="AntCAM analytic GPU view (demo jobs)")
+    parser.add_argument("--demo", choices=["pocket", "vbit", "ball"], default="pocket")
     args = parser.parse_args(argv)
-    timeline, tool = build_demo_timeline(
-        demo_key=args.demo, step_mm=args.step, min_cell_mm=args.min_cell, backend_name="heightfield"
-    )
+    stock, _, _, tool, moves = demo_session(demo_key=args.demo, backend_name="heightfield")
     app = QApplication.instance() or QApplication(sys.argv)
-    window = GpuHeightfieldWindow(timeline, tool)
+    window = GpuAnalyticWindow(moves, stock, tool)
     window.show()
     return app.exec()
 
