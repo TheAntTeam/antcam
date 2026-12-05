@@ -96,7 +96,9 @@ def static_grid_vertices(ny: int, nx: int) -> np.ndarray:
     b = a + np.array([1, 0], dtype=np.int64)
     c = a + np.array([1, 1], dtype=np.int64)
     d = a + np.array([0, 1], dtype=np.int64)
-    return np.concatenate((a, b, c, a, c, d), axis=-2).reshape(-1, 2).astype(np.float32)
+    # np.stack (not np.concatenate): keep the six vertices of each 2x2 block interleaved so
+    # glDrawArrays sees (a,b,c) and (a,c,d) triangles, not runs of collinear points.
+    return np.stack((a, b, c, a, c, d), axis=-2).reshape(-1, 2).astype(np.float32)
 
 
 class GpuHeightfieldViewer(QOpenGLWidget):
@@ -256,7 +258,9 @@ class GpuHeightfieldViewer(QOpenGLWidget):
         if self._program is not None:
             location = self._program.uniformLocation(name.encode("ascii"))
             if location >= 0:
-                self._program.setUniformValue(location, float(value))
+                # PySide6 setUniformValue(location, float) generates GL_INVALID_OPERATION; use the
+                # dedicated scalar overload instead.
+                self._program.setUniformValue1f(location, float(value))
 
     def _set_f2(self, name: str, x: float, y: float) -> None:
         if self._program is not None:

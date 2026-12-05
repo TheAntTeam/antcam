@@ -29,6 +29,18 @@
 
 ## Stato del viewer GPU (`ui/gpu_heightfield_viewer.py`, entry `antcam-gpu-view`)
 
+**FUNZIONANTE** (dopo il pin a PySide6 6.8.3). Bug residui risolti:
+- `setUniformValue(location, float)` per gli uniform scalari genera `GL_INVALID_OPERATION` → usare
+  `setUniformValue1f(location, value)` (PySide6, entrambe le versioni).
+- la mesh statica andava costruita con `np.stack` (vertci per cella interleaved) e non
+  `np.concatenate` (che raggruppava i vertici collineari → triangoli degeneri → superficie quasi vuota).
+
+Nota: `glGenTextures`/`glDrawElements` restano rotti anche in 6.8.3 (stessi binding PySide6): si usano
+`QOpenGLTexture` (che genera la texture internamente) e `glDrawArrays` su mesh espanse.
+
+## Stato precedente (risolto)
+Implementato: mesh statica (indici di cella espansi), texture R16F, displacement z nel vertex shader,
+
 Implementato: mesh statica (indici di cella espansi), texture R16F, displacement z nel vertex shader,
 normale dal gradiente nel fragment shader. **Non renderizza ancora**: `vao.bind()`/`glDrawArrays` in
 `paintGL` produce `GL_INVALID_OPERATION` solo quando si impostano gli uniform della mia scena (il

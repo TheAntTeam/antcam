@@ -141,7 +141,6 @@ def _build_meshes_with_dialog(parent: QWidget, timeline: SimulationTimeline) -> 
     dialog.setWindowTitle("AntCAM")
     dialog.setWindowModality(Qt.WindowModality.WindowModal)
     dialog.setMinimumDuration(0)
-    dialog.setCancelButton(None)
     dialog.setValue(0)
     meshes: list[tuple[RenderMesh, ...]] = []
     for index, frame in enumerate(timeline.frames):
