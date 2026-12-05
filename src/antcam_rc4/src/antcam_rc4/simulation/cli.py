@@ -20,7 +20,6 @@ from typing import Any
 
 from antcam_rc4.simulation.backends.heightfield import HeightfieldSnapshot
 from antcam_rc4.simulation.demo import demo_jobs, demo_session
-from antcam_rc4.simulation.local_smooth import SmoothMeshSnapshot
 from antcam_rc4.simulation.runner import simulate
 
 
@@ -83,7 +82,6 @@ def _render(result: Any, path: Path) -> bool:
 
         matplotlib.use("Agg")
         import matplotlib.pyplot as plt
-        from matplotlib.collections import PolyCollection
         from matplotlib.patches import Rectangle
     except Exception as exc:  # pragma: no cover - optional visual dependency
         print(f"PNG skipped: {exc}")
@@ -97,36 +95,9 @@ def _render(result: Any, path: Path) -> bool:
         ax.set_title(
             f"AntCAM RC4 - heightfield simulation demo\ncells {snapshot.element_count} | top {snapshot.z.max():.1f} mm"
         )
-    elif isinstance(snapshot, SmoothMeshSnapshot):
-        polygons: list[list[tuple[float, float]]] = []
-        colors: list[str] = []
-        for column in snapshot.columns:
-            polygons.append(list(column.polygon.exterior.coords)[:-1])
-            if column.kind == "cut" or column.top_z_min < stock.top_z - 1e-6:
-                colors.append("#f4a261")
-            else:
-                colors.append("#9ecae1")
-        if polygons:
-            ax.add_collection(PolyCollection(polygons, facecolors=colors, edgecolors="none", linewidths=0.0))
-        ax.set_title(
-            "AntCAM RC4 - smooth_columns simulation demo\n"
-            f"columns {snapshot.element_count} | volume {snapshot.volume_mm3:.1f} mm3"
-        )
     else:
-        layers = snapshot.layers
-        if not layers:
-            plt.close(fig)
-            return False
-        # Legacy layered snapshot: show the top layer footprint.
-        layer = layers[-1]
-        polygons = [list(prism.base) for prism in layer.prisms]
-        if polygons:
-            colors = ["#f4a261" if prism.kind.value == "tri" else "#9ecae1" for prism in layer.prisms]
-            ax.add_collection(PolyCollection(polygons, facecolors=colors, edgecolors="#4a5568", linewidths=0.25))
-        ax.set_title(
-            "AntCAM RC4 - PrismMesh simulation demo\n"
-            f"layer {layer.z0:.2f}-{layer.z1:.2f} mm | prisms {len(layer.prisms)}"
-        )
+        plt.close(fig)
+        return False
     ax.add_patch(
         Rectangle(
             (stock.min_x, stock.min_y),

@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from shapely.geometry import LineString, box
 
-from antcam_rc4.simulation.local_corridor import (
+from antcam_rc4.simulation.experimental.local_corridor import (
     LocalCorridorSettings,
     build_local_corridor,
     remove_tool_from_corridor,

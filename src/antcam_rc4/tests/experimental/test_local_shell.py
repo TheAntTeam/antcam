@@ -6,8 +6,8 @@ import pytest
 from shapely.geometry import LineString
 
 from antcam_rc4.simulation.experimental.local_columns import build_local_columns
+from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorSettings, build_local_corridor
 from antcam_rc4.simulation.experimental.local_shell import build_local_shell
-from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
 

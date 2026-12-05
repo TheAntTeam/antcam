@@ -15,7 +15,7 @@ from shapely.ops import triangulate
 
 from antcam_rc4.simulation.experimental.local_columns import ColumnPiece
 from antcam_rc4.simulation.experimental.local_columns_z import build_z_refined_columns
-from antcam_rc4.simulation.local_corridor import LocalCorridorSettings, build_local_corridor
+from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorSettings, build_local_corridor
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.simulation.render import LineSegment, RenderMesh, RenderScene
 from antcam_rc4.ui.simulation_viewer import SimulationViewer

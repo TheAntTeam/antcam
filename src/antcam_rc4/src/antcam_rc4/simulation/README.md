@@ -9,12 +9,9 @@ SimulationRunner orchestrazione moves/metriche
 registry         sostituzione del backend
 ```
 
-Il runner non conosce la Z-map. La scelta dei backend è in
-[ADR-002](../../../docs/ADR-002-simulation-backends.md):
-
-- `heightfield` — **verifica**: unica fonte di verità per volume, rest, engagement, collisioni;
-- `smooth_columns` — **solo vista** per il playback in UI (una Z per mossa: niente rampe);
-- prototipi e `prism_mesh` in `experimental/`, fuori dall'API pubblica.
+Il runner non conosce la Z-map. Il **solo backend di prodotto è `heightfield`** (vettorizzato numpy,
+verifica + vista). `smooth_columns`, `prism_mesh` e i prototipi sono in `experimental/`: usano
+oggetti Python per-colonna (Shapely) e violano la regola vettorizzato/GPU di `AGENTS.md`.
 
 ## Struttura
 
@@ -23,19 +20,14 @@ simulation/
 ├── contracts.py              # Move, StockBounds, results, Protocol
 ├── profiles.py               # flat/ball/bull/vbit/drill
 ├── runner.py                 # simulation loop backend-agnostic
-├── registry.py               # register/create backend
+├── registry.py               # register/create backend (prodotto: heightfield)
 ├── timeline.py               # playback precalcolato (snapshot per frame)
-├── render.py                 # snapshot → RenderMesh (heightfield, smooth, SelfRendering)
-├── demo.py, cli.py           # job demo e CLI antcam-sim (report JSON/PNG, niente Qt)
-├── local_corridor.py         # mesh locale adattiva (usata da smooth_columns)
-├── local_smooth.py           # colonne con top continuo (usate da smooth_columns)
+├── render.py                 # heightfield → RenderMesh (vettorizzato) + SelfRendering
+├── demo.py, cli.py           # demo heightfield e CLI antcam-sim (report JSON/PNG, niente Qt)
 ├── backends/
-│   ├── heightfield.py        # Z-map regolare — verifica
-│   └── smooth_columns.py     # colonne adattive — vista
-└── experimental/             # prototipi, prism_mesh (registrato solo se importato)
+│   └── heightfield.py        # Z-map regolare (vettorizzato) — unico backend di prodotto
+└── experimental/             # smooth_columns, prism_mesh, local_*, layered, planar, swept_tube
 ```
-
-Il playback 3D è un entry point UI: `antcam-sim-view --demo pocket`.
 
 ## Backend protocol
 

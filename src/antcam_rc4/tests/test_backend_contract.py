@@ -29,11 +29,6 @@ Factory = Callable[[tuple[Move, ...], RevolvedToolProfile], SimulationBackend]
 
 BACKENDS: dict[str, Factory] = {
     "heightfield": lambda moves, tool: create_backend("heightfield", STOCK, {"resolution_mm": 0.1}),
-    "smooth_columns": lambda moves, tool: create_backend(
-        "smooth_columns",
-        STOCK,
-        {"moves": moves, "tool": tool, "settings": {"base_cell_mm": 5.0, "fine_cell_mm": 0.25}},
-    ),
 }
 
 
@@ -91,11 +86,4 @@ def test_heightfield_follows_3d_moves() -> None:
     backend = create_backend("heightfield", STOCK, {"resolution_mm": 0.1})
     removed = simulate(backend, RAMP, FLAT).removal.removed_volume_mm3
     # Ramp from the top to 3 mm deep: about half the constant-Z volume.
-    assert 0.4 * PASS_VOLUME < removed < 0.65 * PASS_VOLUME
-
-
-@pytest.mark.xfail(strict=True, reason="ADR-002: smooth_columns uses one tip Z per move (display only)")
-def test_smooth_columns_follows_3d_moves() -> None:
-    backend = BACKENDS["smooth_columns"](RAMP, FLAT)
-    removed = simulate(backend, RAMP, FLAT).removal.removed_volume_mm3
     assert 0.4 * PASS_VOLUME < removed < 0.65 * PASS_VOLUME

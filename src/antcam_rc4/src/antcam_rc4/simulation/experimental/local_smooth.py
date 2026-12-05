@@ -18,7 +18,7 @@ from shapely.geometry import LineString, Point, Polygon
 from shapely.ops import unary_union
 
 from antcam_rc4.simulation.contracts import StockBounds, ToolProfile
-from antcam_rc4.simulation.local_corridor import LocalCorridorMesh
+from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorMesh
 
 
 @dataclass(frozen=True, slots=True)
@@ -144,6 +144,20 @@ class SmoothMeshSnapshot:
             "volume_mm3": self.volume_mm3,
             "stats": {key: value for key, value in self.stats},
         }
+
+    # SelfRendering protocol (antcam_rc4.simulation.render).
+    def render_meshes(self) -> tuple[Any, ...]:
+        from antcam_rc4.simulation.experimental.smooth_render import smooth_snapshot_to_mesh
+
+        return (
+            smooth_snapshot_to_mesh(self, name="stock", color=(0.52, 0.67, 0.82, 1.0), kind="stock"),
+            smooth_snapshot_to_mesh(self, name="cut", color=(0.95, 0.57, 0.20, 1.0), kind="cut", sides=False),
+        )
+
+    def render_wireframe(self) -> tuple[Any, ...]:
+        from antcam_rc4.simulation.experimental.smooth_render import smooth_wireframe
+
+        return smooth_wireframe(self)
 
 
 def stock_columns_from_mesh(

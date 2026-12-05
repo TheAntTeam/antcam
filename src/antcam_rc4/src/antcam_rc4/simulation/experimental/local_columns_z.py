@@ -15,7 +15,7 @@ from shapely.geometry import LineString, Polygon
 
 from antcam_rc4.simulation.contracts import ToolProfile
 from antcam_rc4.simulation.experimental.local_columns import ColumnPiece
-from antcam_rc4.simulation.local_corridor import LocalCorridorMesh
+from antcam_rc4.simulation.experimental.local_corridor import LocalCorridorMesh
 
 
 @dataclass(frozen=True, slots=True)

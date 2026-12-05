@@ -3,7 +3,7 @@
 > **Unica fonte per lo stato dei moduli.** Aggiornala nello stesso commit che cambia lo stato.
 > Visione e direttive: `CAM_VISION_REPORT.md`. Piano corrente: `PLAN_RC4_STABILIZATION.md`.
 >
-> Ultimo aggiornamento: 2026-12-01 (fasi 1–4 del piano di stabilizzazione completate).
+> Ultimo aggiornamento: 2026-12-05 (fase 4 + Fase B step 0/0b; smooth_columns spostato in experimental).
 
 ## Livelli di maturità
 
@@ -25,10 +25,9 @@
 | `ui/` | integrato | ~1.800 | `test_ui_smoke.py` | viewer sul kernel con spigoli B-rep ed evidenziazione feature; tab Simulation su job **demo** |
 | `features/` | integrato | ~2.850 | `test_features.py` (13), `test_part.py` | fori, tasche, slot, contorni, boss, smussi; lista in UI, selezione → facce evidenziate |
 | `toolpath/` | testato | 1.665 | `test_area_clearing.py`, `test_toolpath_phase3.py`, `test_tool_capabilities.py` | primitive 2D (clearing, rest, finishing, trocoidale, ordering); niente Z, niente `Move` |
-| `simulation/` — contratti, runner, timeline, render | integrato | ~3.450 (con backend) | `test_simulation_*.py`, `test_backend_contract.py` | contratto comune ai backend di produzione |
-| `simulation/` — backend `heightfield` | testato | ~500 | `test_heightfield_backend.py`, `test_backend_contract.py` | **verifica** (ADR-002); renderizzabile; non ancora usato dalla UI |
-| `simulation/` — backend `smooth_columns` | integrato (solo vista) | ~510 | `test_smooth_columns_backend.py`, `test_backend_contract.py` | playback UI; una Z per mossa (xfail documentato) |
-| `simulation/experimental/` | prototipo | ~2.600 | `tests/experimental/` (marker `experimental`) | `prism_mesh`, `local_*`, `layered`, `planar`, `swept_tube`; fuori dall'API |
+| `simulation/` — contratti, runner, timeline, render | integrato | — | `test_simulation_*.py`, `test_backend_contract.py` | contratto e rendering dell'unico backend di produzione |
+| `simulation/` — backend `heightfield` | integrato | ~500 | `test_heightfield_backend.py`, `test_backend_contract.py` | **unico backend di prodotto**: verifica + vista (vettorizzato numpy) |
+| `simulation/experimental/` | prototipo | ~2.600 | `tests/experimental/` (marker `experimental`) | `smooth_columns`, `prism_mesh`, `local_*`, `layered`, `planar`, `swept_tube`; fuori dall'API (usano oggetti Python per-colonna, vietati dalla regola vettorizzato/GPU) |
 | `calculators/` | integrato (CLI) | 1.122 | `test_calculators.py` | `antcam-calc`; non collegato a un planner |
 | `tooling/` | integrato (CLI) | 1.295 | `test_tooling.py` | `antcam-tool`; usura e sostituzione |
 | `knowledge/` | integrato (CLI) | 978 | `test_knowledge.py` | `antcam-kb`, SQLite FTS5 |

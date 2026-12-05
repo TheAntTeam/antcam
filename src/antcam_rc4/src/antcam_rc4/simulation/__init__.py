@@ -1,19 +1,16 @@
 """Pluggable material simulation (see ADR-002).
 
-The public contracts are backend-independent. Production backends:
+The public contracts are backend-independent. The production backend is ``heightfield``
+(numpy-vectorized): removed volume, rest map, engagement, collisions, rendering.
 
-- ``heightfield`` — verification backend: removed volume, rest map, engagement, collisions;
-- ``smooth_columns`` — display backend for UI playback (constant-Z moves only).
-
-Prototypes live in :mod:`antcam_rc4.simulation.experimental` and are not exported here.
+Prototypes live in :mod:`antcam_rc4.simulation.experimental` and are not exported here
+(they use per-column Python objects and violate the vectorized/GPU rule in AGENTS.md).
 """
 
 from antcam_rc4.simulation.backends import (
     HeightfieldBackend,
     HeightfieldSettings,
     HeightfieldSnapshot,
-    SmoothColumnsBackend,
-    SmoothColumnsSettings,
 )
 from antcam_rc4.simulation.contracts import (
     BackendCapabilities,
@@ -31,7 +28,6 @@ from antcam_rc4.simulation.contracts import (
     StockBounds,
     ToolProfile,
 )
-from antcam_rc4.simulation.local_smooth import SmoothColumn, SmoothMeshSnapshot
 from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
 from antcam_rc4.simulation.registry import available_backends, create_backend, register_backend
 from antcam_rc4.simulation.render import (
@@ -71,10 +67,6 @@ __all__ = [
     "SimulationResult",
     "SimulationRunner",
     "SimulationTimeline",
-    "SmoothColumn",
-    "SmoothColumnsBackend",
-    "SmoothColumnsSettings",
-    "SmoothMeshSnapshot",
     "StockBounds",
     "TimelineFrame",
     "ToolProfile",

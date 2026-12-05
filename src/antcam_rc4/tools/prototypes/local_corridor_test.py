@@ -16,7 +16,7 @@ from matplotlib.patches import Circle, Patch, Rectangle
 from matplotlib.patches import Polygon as MplPolygon
 from shapely.geometry import LineString
 
-from antcam_rc4.simulation.local_corridor import (
+from antcam_rc4.simulation.experimental.local_corridor import (
     LocalCorridorSettings,
     build_local_corridor,
     remove_tool_from_corridor,

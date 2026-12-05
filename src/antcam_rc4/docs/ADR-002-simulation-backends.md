@@ -1,6 +1,7 @@
 # ADR-002 — Backend di simulazione: heightfield per la verifica, smooth_columns solo per la vista
 
-- Stato: **accettato** (2026-12-01, fase 4 di `PLAN_RC4_STABILIZATION.md`; decisione D4)
+- Stato: **accettato e aggiornato** (2026-12-01; il 2026-12-05 `smooth_columns` è passato in
+  `experimental/`: viola la regola vettorizzato/GPU di `AGENTS.md` — oggetti Python per-colonna)
 - Dati: [`reports/simulation/BACKEND_BENCH.md`](reports/simulation/BACKEND_BENCH.md)
 - Supera le scelte di backend in `PLAN_WEEK_3_HEIGHTFIELD.md` e
   [`reports/simulation/PRISM_MESH_PARETO.md`](reports/simulation/PRISM_MESH_PARETO.md)

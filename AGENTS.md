@@ -60,6 +60,11 @@ Se un documento è in contraddizione con il codice, segnalalo all'utente invece 
 - **AI propositiva**: l'AI non genera mai G-code e non modifica direttamente il progetto;
   produce decisioni strutturate validate da kernel/simulazione.
 - **Clean-room**: non copiare né tradurre codice CAM GPL/AGPL/LGPL. Librerie permissive (numpy, shapely) ok.
+- **Vettorizzato + GPU (vincolo forte, decisione utente)**: nel percorso caldo di simulazione/precompute **sono
+  vietati** liste, tuple, dizionari, insiemi o altri oggetti Python la cui lunghezza cresce con la complessità
+  del problema (numero di celle, colonne, facce, frame). Tutto deve essere vettorizzato con `numpy` (o `scipy`
+  se necessario) e il calcolo deve usare la **GPU**. I container Python sono ammessi solo a dimensione costante
+  (es. un piccolo elenco di mesh per frame).
 - **Modelli dati**: `@dataclass(frozen=True, slots=True)` come nel codice esistente (niente Pydantic in RC4).
 - **Ogni numero ha una fonte**: parametri di taglio da calculator/knowledge, non costanti magiche.
 - Mantieni lo stile esistente; non riformattare file non toccati dalla task corrente.

@@ -1,15 +1,15 @@
-"""Tests for the adaptive smooth-column production backend."""
+"""Tests for the experimental smooth-columns prototype (Shapely-based)."""
 
 from __future__ import annotations
 
 import pytest
 
-from antcam_rc4.simulation.backends.smooth_columns import (
+from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
+from antcam_rc4.simulation.experimental.local_smooth import SmoothMeshSnapshot
+from antcam_rc4.simulation.experimental.smooth_columns import (
     SmoothColumnsBackend,
     SmoothColumnsSettings,
 )
-from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
-from antcam_rc4.simulation.local_smooth import SmoothMeshSnapshot
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 from antcam_rc4.simulation.render import make_scene, snapshot_to_mesh
 from antcam_rc4.simulation.timeline import SimulationTimeline
