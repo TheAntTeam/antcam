@@ -27,19 +27,31 @@ PASS_VOLUME = (14.0 * 4.0 + math.pi * 2.0**2) * 3.0
 
 Factory = Callable[[tuple[Move, ...], RevolvedToolProfile], SimulationBackend]
 
-BACKENDS: dict[str, Factory] = {
-    "heightfield": lambda moves, tool: create_backend("heightfield", STOCK, {"resolution_mm": 0.1}),
-    "smooth_columns": lambda moves, tool: create_backend(
+#: Label → (name the backend reports, factory). The label of the bricked variant says so, the name it
+#: reports is the backend's: the same engine, held in bricks instead of a dense array (step D2).
+BACKENDS: dict[str, tuple[str, Factory]] = {
+    "heightfield": ("heightfield", lambda moves, tool: create_backend("heightfield", STOCK, {"resolution_mm": 0.1})),
+    # ADR-003: the 3-D verification backend. Same checks, so it cannot drift from the others.
+    "sdf": ("sdf", lambda moves, tool: create_backend("sdf", STOCK, {"resolution_mm": 0.1})),
+    "sdf_narrow_band": (
+        "sdf",
+        lambda moves, tool: create_backend("sdf", STOCK, {"resolution_mm": 0.1, "narrow_band": True}),
+    ),
+    "smooth_columns": (
         "smooth_columns",
-        STOCK,
-        {"moves": moves, "tool": tool, "settings": {"base_cell_mm": 5.0, "fine_cell_mm": 0.25}},
+        lambda moves, tool: create_backend(
+            "smooth_columns",
+            STOCK,
+            {"moves": moves, "tool": tool, "settings": {"base_cell_mm": 5.0, "fine_cell_mm": 0.25}},
+        ),
     ),
 }
 
 
 @pytest.fixture(params=sorted(BACKENDS))
 def make(request: pytest.FixtureRequest) -> tuple[str, Factory]:
-    return request.param, BACKENDS[request.param]
+    name, factory = BACKENDS[request.param]
+    return name, factory
 
 
 def test_constant_z_pass_removes_the_exact_volume(make: tuple[str, Factory]) -> None:

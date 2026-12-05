@@ -61,3 +61,28 @@ PySide6 a versioni precedenti (es. 6.9.3). Nessuna soluzione pronta per i bug #2
    (con l'utente che può vedere la finestra).
 3. Per il rendering indicizzato (upload minore), `glDrawElements` è rotto: usare mesh espanse finché non
    si aggiorna PySide6.
+
+## Texture 3D e sampler (narrow band GPU, M2)
+
+Misurato il 2026-12-05 mentre si portava l'atlas dei mattoni in GPU (`PLAN_SDF_GPU_NARROW_BAND.md`):
+
+| # | comportamento | conseguenza |
+|---|---|---|
+| 4 | `QOpenGLTexture.setData(...)` su `Target3D` **non carica nulla** (nessun errore, la texture resta a zeri) | caricare i dati come immagine **2D RGBA32F** (quattro valori per texel) e calcolare l'indice nello shader |
+| 5 | texture intere (`R32I`, `R8U`) + `isampler3D`/`usampler3D` non arrivano | impacchettare stato e indice in un `float32` (`(slot + 1) * 4 + state`) e decodificare con aritmetica intera |
+| 6 | un `uniform sampler2D` **non inizializzato** punta all'unità 0: se lì c'è una texture **3D**, il draw diventa indefinito e il frame esce vuoto, senza errori GL | assegnare sempre un'unità esplicita a ogni sampler (`u_atlas = 3`, `u_table = 4`) |
+| 7 | `QOpenGLFunctions_4_3_Core` non espone `glGenTextures`/`glTexImage3D` utilizzabili; `setUniformValue` non ha la forma con il nome né quella `(int, int, int)` | usare `QOpenGLTexture` e le `uniformLocation` esplicite; per un `ivec3` passare un `vec3` di float e convertirlo nel GLSL |
+## Compute, image unit e uniform (narrow band GPU, M3)
+
+Misurato il 2026-12-05 portando il carving dei mattoni in compute shader (`PLAN_SDF_GPU_NARROW_BAND.md`
+§5.2). Nessuno di questi produce un'eccezione Python: si vedono solo con `glGetError`.
+
+| # | comportamento | conseguenza |
+|---|---|---|
+| 8 | `QOpenGLTexture.bind(unit)` interpreta l'argomento come **indice** dell'unità; passare `GL_TEXTURE0 + n` dà `GL_INVALID_ENUM` (1280) | usare `bind(n)`; il bind funziona comunque perché il `glActiveTexture` precedente ha già selezionato l'unità — bug silenzioso |
+| 9 | `setUniformValue(loc, float)` sceglie l'overload `int` su un uniform `float` → `GL_INVALID_OPERATION` (1282) | `setUniformValue1f` per gli scalari |
+| 10 | `setUniformValue2f/3f/4f` non sono esposti | usare la forma generica con 2–4 float |
+| 11 | gli uniform `ivec3` non hanno alcun setter utile (né `(int,int,int)` né `(float,float,float)`) | dichiararli `vec3` nel GLSL e convertire con `ivec3(...)` |
+| 12 | una texture legata come immagine `WRITE_ONLY` non va campionata mentre è ancora legata | `glBindImageTexture(unit, 0, …)` a fine pass, dopo `glMemoryBarrier` |
+| 13 | `imageAtomicAdd` vuole `uimage3D` con formato `r32ui` (non `iimage3D`/`r32i`) | contatore come immagine unsigned |
+| 14 | una texture `r32ui` va campionata con `usampler3D`, non con `sampler3D` | leggendo i contatori con un sampler float si ottiene sempre 0 (nessun errore) | dichiarare il sampler unsigned |

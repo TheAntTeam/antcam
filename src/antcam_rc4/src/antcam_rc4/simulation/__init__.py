@@ -30,6 +30,7 @@ from antcam_rc4.simulation.contracts import (
     StockBounds,
     ToolProfile,
 )
+from antcam_rc4.simulation.holder import AssemblyCheck, AssemblyCollision, HolderProfile, check_assembly
 from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
 from antcam_rc4.simulation.registry import available_backends, create_backend, register_backend
 from antcam_rc4.simulation.render import (
@@ -47,6 +48,8 @@ from antcam_rc4.simulation.runner import SimulationRunner, simulate
 from antcam_rc4.simulation.timeline import SimulationTimeline, TimelineFrame
 
 __all__ = [
+    "AssemblyCheck",
+    "AssemblyCollision",
     "BackendCapabilities",
     "CollisionIssue",
     "CollisionKind",
@@ -55,6 +58,7 @@ __all__ = [
     "HeightfieldBackend",
     "HeightfieldSettings",
     "HeightfieldSnapshot",
+    "HolderProfile",
     "LineSegment",
     "MotionKind",
     "Move",
@@ -75,6 +79,7 @@ __all__ = [
     "TimelineFrame",
     "ToolProfile",
     "available_backends",
+    "check_assembly",
     "create_backend",
     "heightfield_to_mesh",
     "make_scene",

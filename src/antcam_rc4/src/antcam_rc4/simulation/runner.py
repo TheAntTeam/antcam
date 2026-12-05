@@ -9,6 +9,7 @@ from antcam_rc4.simulation.contracts import (
     EngagementSample,
     Move,
     RemovalDelta,
+    RestState,
     SimulationBackend,
     SimulationResult,
     ToolProfile,
@@ -57,7 +58,15 @@ class SimulationRunner:
                 total_changed = total_changed or delta.changed
                 cut_length += move.length_mm
                 warnings.extend(delta.warnings)
-        rest = backend.rest_state(target)
+        capabilities = backend.capabilities
+        if capabilities.supports_rest_map:
+            rest = backend.rest_state(target)
+        else:
+            rest = RestState(
+                target_z_mm=target,
+                excess_volume_mm3=0.0,
+                warnings=(f"{capabilities.name}: rest map not available at this resolution",),
+            )
         warnings.extend(rest.warnings)
         return SimulationResult(
             backend_name=backend.capabilities.name,
@@ -75,7 +84,7 @@ class SimulationRunner:
             cut_length_mm=cut_length,
             warnings=tuple(dict.fromkeys(warnings)),
             fingerprint=backend.fingerprint(),
-            snapshot=backend.snapshot(),
+            snapshot=backend.snapshot() if capabilities.supports_snapshot else None,
         )
 
 

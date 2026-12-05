@@ -16,8 +16,8 @@ from PySide6.QtGui import QAction, QMatrix4x4, QMouseEvent, QOpenGLContext, QWhe
 from PySide6.QtOpenGL import QOpenGLBuffer, QOpenGLShader, QOpenGLShaderProgram, QOpenGLVertexArrayObject
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QApplication, QLabel, QMainWindow, QSlider, QToolBar
-from skimage import measure
 
+from antcam_rc4.simulation.render import sdf_values_to_mesh
 from antcam_rc4.simulation.sdf3d import SdfGrid, carve_stages
 from antcam_rc4.ui.camera import OrbitCamera
 
@@ -63,17 +63,14 @@ _CUT = np.array([0.95, 0.62, 0.35], dtype=np.float32)
 
 def extract_mesh(grid: SdfGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Marching cubes on the SDF grid -> (positions, triangles, per-vertex colors)."""
-    res = grid.resolution_mm
-    verts, faces, _, _ = measure.marching_cubes(grid.values, level=0.0, spacing=(res, res, res), method="lewiner")
-    verts = verts.astype(np.float32)
-    verts[:, 0] += grid.min_corner[0]
-    verts[:, 1] += grid.min_corner[1]
-    verts[:, 2] += grid.min_corner[2]
-    faces = faces.astype(np.uint32)
-    # Color per vertex: below the stock top -> cut surface (orange), else stock (blue).
-    top = grid.bounds.top_z
-    colors = np.where((verts[:, 2] < top - grid.resolution_mm)[:, None], _CUT, _STOCK).astype(np.float32)
-    return verts, faces, colors
+    mesh = sdf_values_to_mesh(
+        grid.values,
+        (float(grid.min_corner[0]), float(grid.min_corner[1]), float(grid.min_corner[2])),
+        grid.resolution_mm,
+        grid.bounds,
+    )
+    assert mesh.colors is not None
+    return mesh.vertices, mesh.triangles, mesh.colors
 
 
 class SdfMeshViewer(QOpenGLWidget):

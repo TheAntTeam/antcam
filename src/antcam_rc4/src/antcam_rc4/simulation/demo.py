@@ -16,7 +16,9 @@ from antcam_rc4.features.models import (
 from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend, HeightfieldSettings
 from antcam_rc4.simulation.backends.smooth_columns import SmoothColumnsBackend, SmoothColumnsSettings
 from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
+from antcam_rc4.simulation.holder import HolderProfile, check_assembly
 from antcam_rc4.simulation.profiles import RevolvedToolProfile, profile_from_tool
+from antcam_rc4.simulation.sdf3d import SdfGrid, carve_moves, material_distance_sampler
 from antcam_rc4.simulation.timeline import SimulationTimeline
 
 DEMO_TOOL_KEYS: tuple[str, ...] = (
@@ -219,6 +221,60 @@ def demo_moves(
         y += stepover_mm
         reverse = not reverse
     return moves
+
+
+@dataclass(frozen=True, slots=True)
+class CollisionDemo:
+    """Scene of the shank/holder collision demo (plan step C1): the scene and the holder to blame."""
+
+    stock: StockBounds
+    tool: RevolvedToolProfile
+    moves: tuple[Move, ...]
+    holder: HolderProfile
+    key: str = "collision"
+    name: str = "Collisione portautensile · cresta lasciata dalla sgrossatura"
+    # 80x80x40 mm is 17 M voxels at 0.25 mm and 261 M at 0.1: the view uses at least this step.
+    resolution_mm: float = 0.25
+
+
+def collision_demo(depth_mm: float = 30.0) -> CollisionDemo:
+    """Pocket machined around a rib that stands above the holder, and a holder that runs into it.
+
+    This is what a collision check is for. An 80x80x40 block, pocket floor 30 mm down. Two step-downs
+    with a Ø10 cutter (20 mm flutes, 22 mm stickout, Ø30 holder): a roughing pass at 15 mm that skips
+    the middle band, so a 16 mm wide rib stays standing up to the top face, then a finishing pass at
+    the floor 7 mm beside it. The flutes (radius 5) never reach the rib; the holder (radius 15), 22 mm
+    up the shank, is inside it.
+
+    Nothing here is tuned to make the check fire: with a narrower holder — or without the rib — the
+    same path is collision free, and `test_collision_demo_geometry_actually_collides` covers both.
+    """
+    stock = StockBounds(0.0, 0.0, 80.0, 80.0, 40.0, 0.0)
+    tool = RevolvedToolProfile("flat", 10.0, flute_length_mm=20.0)
+    floor = stock.top_z - depth_mm
+
+    # Rib between the roughing swaths: lines at 27 and 53 with a Ø10 cutter leave 32..48 standing.
+    rough_lines = (10.0, 20.0, 27.0, 53.0, 60.0, 70.0)
+    finish_lines = (25.0, 55.0)  # 7 mm from the rib faces on both sides
+    moves = tuple(
+        [Move(MotionKind.CUT, (10.0, y, floor + 15.0), (70.0, y, floor + 15.0), 800.0) for y in rough_lines]
+        + [Move(MotionKind.CUT, (10.0, y, floor), (70.0, y, floor), 800.0) for y in finish_lines]
+    )
+    holder = HolderProfile.from_tool(tool, stickout_mm=22.0, holder_diameter_mm=30.0)
+    return CollisionDemo(stock=stock, tool=tool, moves=moves, holder=holder)
+
+
+def collision_demo_check(demo: CollisionDemo, resolution_mm: float = 0.5):
+    """Run the C1 assembly check on the demo on a coarse CPU grid (the view can use a finer one)."""
+    grid = SdfGrid(demo.stock, resolution_mm)
+    carve_moves(grid, demo.moves, demo.tool, step_mm=resolution_mm)
+    return check_assembly(
+        demo.moves,
+        demo.holder,
+        material_distance_sampler(grid),
+        top_z=demo.stock.top_z,
+        margin_mm=resolution_mm,
+    )
 
 
 def demo_session(

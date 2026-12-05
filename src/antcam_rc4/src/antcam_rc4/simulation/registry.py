@@ -54,7 +54,14 @@ def _heightfield_factory(bounds: StockBounds, config: Mapping[str, Any]) -> Simu
     return HeightfieldBackend.from_config(bounds, dict(config))
 
 
+def _sdf_factory(bounds: StockBounds, config: Mapping[str, Any]) -> SimulationBackend:
+    from antcam_rc4.simulation.backends.sdf import SdfBackend, SdfSettings
+
+    return SdfBackend(bounds, SdfSettings(**dict(config)))
+
+
 register_backend("heightfield", _heightfield_factory)
+register_backend("sdf", _sdf_factory)
 register_backend("smooth_columns", _smooth_columns_factory)
 
 

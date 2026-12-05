@@ -19,13 +19,19 @@ oggetti Python per-colonna (Shapely) e violano la regola vettorizzato/GPU di `AG
 simulation/
 ├── contracts.py              # Move, StockBounds, results, Protocol
 ├── profiles.py               # flat/ball/bull/vbit/drill
+├── holder.py                 # collisioni gambo/portautensile contro il campo materiale (step C1)
+├── sdf_metrics.py            # engagement e rest material dal campo SDF (step C3)
+├── part_sdf.py               # SDF del pezzo di progetto (mesh del kernel) + gouge/leftover (step C2)
+├── sdf3d.py                  # motore SDF denso (box + utensile, CSG) e volume spazzato
+├── banded.py                 # SDF a narrow band (mattoni 8³) per pezzi grandi a 0,05 mm (step D2)
 ├── runner.py                 # simulation loop backend-agnostic
 ├── registry.py               # register/create backend (prodotto: heightfield)
 ├── timeline.py               # playback precalcolato (snapshot per frame)
 ├── render.py                 # heightfield → RenderMesh (vettorizzato) + SelfRendering
 ├── demo.py, cli.py           # demo heightfield e CLI antcam-sim (report JSON/PNG, niente Qt)
 ├── backends/
-│   └── heightfield.py        # Z-map regolare (vettorizzato) — unico backend di prodotto
+│   ├── heightfield.py        # Z-map regolare (vettorizzato) — unico backend di prodotto
+│   └── sdf.py               # campo SDF 3-D — backend di verifica (ADR-003)
 └── experimental/             # smooth_columns, prism_mesh, local_*, layered, planar, swept_tube
 ```
 
@@ -282,7 +288,8 @@ Limiti dichiarati:
 - niente sottosquadri;
 - una sola colonna per XY;
 - rest map raster, non ancora poligoni;
-- collisioni holder/spindle non complete.
+- collisioni holder/spindle: il controllo esiste (`holder.check_assembly`, step C1) ma non è ancora
+  cablato nei `collision_checks` dei backend (step C4).
 
 Questi limiti sono esattamente il motivo per cui il backend è sostituibile.
 

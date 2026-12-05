@@ -30,6 +30,8 @@ class CollisionKind(StrEnum):
     TOOL_OUTSIDE_STOCK = "tool_outside_stock"
     PLUNGE_WITHOUT_CAPABILITY = "plunge_without_capability"
     SHANK_BELOW_STOCK = "shank_below_stock"
+    SHANK_THROUGH_MATERIAL = "shank_through_material"
+    HOLDER_THROUGH_MATERIAL = "holder_through_material"
 
 
 @dataclass(frozen=True, slots=True)
@@ -181,6 +183,9 @@ class BackendCapabilities:
     supports_rest_map: bool
     supports_engagement: bool
     supports_multi_material: bool = False
+    #: False when the backend can simulate but cannot hand out a frozen field for rendering
+    #: (the narrow-band SDF at a resolution where a dense copy would be gigabytes).
+    supports_snapshot: bool = True
     notes: tuple[str, ...] = ()
 
 

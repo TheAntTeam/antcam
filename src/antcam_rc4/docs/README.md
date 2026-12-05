@@ -9,8 +9,11 @@ Stato dei moduli: **[STATUS.md](STATUS.md)**.
 | [CAM_VISION_REPORT.md](CAM_VISION_REPORT.md) | visione, direttive D1–D10, architettura target, roadmap A–G |
 | [ADR-001-solidcraft-kernel.md](ADR-001-solidcraft-kernel.md) | kernel geometrico unico, rimozione OCP (attuato) |
 | [ADR-002-simulation-backends.md](ADR-002-simulation-backends.md) | backend di simulazione: heightfield = verifica, smooth_columns = vista |
+| [ADR-003-sdf-backend.md](ADR-003-sdf-backend.md) | motore SDF come backend di verifica 3-D: sottosquadri, gouge, gambo/portautensile (attuato) |
 | [PLAN_GPU_SDF.md](PLAN_GPU_SDF.md) | analisi del costo per frame e piano di porting su GPU (applicato) |
 | [PLAN_SDF_NEXT.md](PLAN_SDF_NEXT.md) | SDF su GPU: Step A/B fatti (profili, corpo utensile, benchmark), poi verifica CAM (gouge/rest/collisioni), ADR-003 |
+| [PLAN_SDF_NARROW_BAND.md](PLAN_SDF_NARROW_BAND.md) | narrow band (CPU): registro dei limiti, distanze lontane dal materiale, rest map e mesher sparso — **piano chiuso** |
+| [PLAN_SDF_GPU_NARROW_BAND.md](PLAN_SDF_GPU_NARROW_BAND.md) | narrow band lato GPU: atlas di mattoni, allocatore nel compute shader, LOD — M1–M6 fatti: parità 0,0003 mm, rilascio dei mattoni, risoluzione scelta dal budget, CLI `--bricks` |
 | [PYSIDE6_GL_FINDINGS.md](PYSIDE6_GL_FINDINGS.md) | bug del binding OpenGL di PySide6 e workaround |
 | [RESEARCH_SIMULATION.md](RESEARCH_SIMULATION.md) | ricerca: simulazione realistica e leggera (dexel, voxel gerarchici, LOD, rendering heightfield) |
 | [TOOLPATH_ENGINE_PRINCIPLES.md](TOOLPATH_ENGINE_PRINCIPLES.md) | motore toolpath clean-room, principi |
@@ -49,6 +52,8 @@ al `.md`.
 - [BACKEND_BENCH](reports/simulation/BACKEND_BENCH.md): confronto dei backend su 5 job;
 - [SDF_ENGINE_BENCH](reports/simulation/SDF_ENGINE_BENCH.md): motore SDF su GPU — scalabilità,
   errore dell'iso-superficie, costo dello sphere tracing, robustezza (`tools/sdf_engine_bench.py`);
+- [SDF_STEP_D_BENCH](reports/simulation/SDF_STEP_D_BENCH.md): misure che decidono lo Step D — memoria del
+  campo denso, costo di export mesh e campo pezzo, ottree della rasterizzazione (`tools/sdf_step_d_bench.py`);
 - vista heightfield (Fase A): [HEIGHTFIELD_VIEW](reports/simulation/HEIGHTFIELD_VIEW.md);
 - demo dei backend di produzione: [SIMULATION_DEMO](reports/simulation/SIMULATION_DEMO.md),
   [SIMULATION_SMOOTH_DEMO](reports/simulation/SIMULATION_SMOOTH_DEMO.md),

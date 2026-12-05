@@ -19,6 +19,12 @@ class RevolvedToolProfile:
     The tool tip is at local ``(0, 0, tip_z)``. ``bottom_z`` returns the cutter
     bottom surface as a function of local XY offset. ``+inf`` means the point is
     outside the cutter footprint.
+
+    ``flute_length_mm`` is where the cutting edges end: the removal volume is the *tool body* (bottom
+    profile, then a cylinder of ``radius_mm`` up the shank) and it stops there, because above the
+    flutes the tool is not cutting any more (it collides instead, see ``simulation/holder.py``).
+    ``None`` means "unknown": the flutes are assumed to reach as far as the material does, which is
+    the conservative assumption for a carve that must not leave material behind.
     """
 
     kind: str
@@ -29,6 +35,8 @@ class RevolvedToolProfile:
     drill_point_angle_deg: float = 118.0
     center_cutting: bool = False
     plunge_capable: bool = False
+    flute_length_mm: float | None = None
+    shank_diameter_mm: float | None = None  # narrower than the cutter on a necked/long-reach tool
 
     def __post_init__(self) -> None:
         if self.diameter_mm <= 0.0:
@@ -39,10 +47,19 @@ class RevolvedToolProfile:
             raise ValueError("bull tool needs 0 < corner_radius_mm <= radius")
         if self.kind == "vbit" and (self.v_angle_deg is None or not 0.0 < self.v_angle_deg < 180.0):
             raise ValueError("vbit needs 0 < v_angle_deg < 180")
+        if self.flute_length_mm is not None and self.flute_length_mm <= 0.0:
+            raise ValueError("flute_length_mm must be positive when given")
+        if self.shank_diameter_mm is not None and self.shank_diameter_mm <= 0.0:
+            raise ValueError("shank_diameter_mm must be positive when given")
 
     @property
     def radius_mm(self) -> float:
         return self.diameter_mm * 0.5
+
+    @property
+    def shank_radius_mm(self) -> float:
+        """Radius above the flutes: the shank may be necked down to less than the cutter."""
+        return (self.shank_diameter_mm or self.diameter_mm) * 0.5
 
     def footprint_radius_mm(self) -> float:
         return self.radius_mm
@@ -104,7 +121,29 @@ def profile_from_tool(tool: Any) -> RevolvedToolProfile:
         tip_diameter_mm=float(getattr(tool, "tip_diameter_mm", 0.0) or 0.0),
         center_cutting=bool(getattr(tool, "center_cutting", False)),
         plunge_capable=bool(getattr(tool, "plunge_capable", False)),
+        # The removal volume stops at the end of the flutes: take it from the tool data when known.
+        flute_length_mm=getattr(tool, "flute_length_mm", None),
+        shank_diameter_mm=getattr(tool, "shank_diameter_mm", None),
     )
 
 
-__all__ = ["RevolvedToolProfile", "ToolProfile", "profile_from_tool"]
+def body_height_mm(tool: RevolvedToolProfile) -> float:
+    """Height above the tip where the bottom profile reaches the shank radius.
+
+    Above it the tool body is the plain shank cylinder (a V-bit cone cannot keep widening past the
+    shank it is ground on), which is why the removal volume is capped there.
+    """
+    radius = float(tool.radius_mm)
+    if tool.kind == "ball":
+        return radius
+    if tool.kind == "bull":
+        return float(tool.corner_radius_mm)
+    if tool.kind in {"vbit", "drill"}:
+        half = (tool.v_angle_deg or 60.0) * 0.5 if tool.kind == "vbit" else tool.drill_point_angle_deg * 0.5
+        k = float(math.tan(math.radians(half)))
+        tip_radius = float(tool.tip_diameter_mm) * 0.5 if tool.kind == "vbit" else 0.0
+        return (radius - tip_radius) / k if k > 0.0 else 0.0
+    return 0.0
+
+
+__all__ = ["RevolvedToolProfile", "ToolProfile", "body_height_mm", "profile_from_tool"]

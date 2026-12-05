@@ -15,6 +15,9 @@ dependencies = [
     "shapely>=2",
     "antcam-solidcraft",
     "scikit-image>=0.26.0",
+    # Distance transform of the material mask: collision clearances and gouge depths need the real
+    # distance, which the max-CSG field does not give (already a transitive dependency of skimage).
+    "scipy>=1.13",
 ]
 
 [project.scripts]

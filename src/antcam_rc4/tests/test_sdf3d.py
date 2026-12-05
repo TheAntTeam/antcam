@@ -3,8 +3,10 @@
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from antcam_rc4.simulation import MotionKind, Move, RevolvedToolProfile, StockBounds
+from antcam_rc4.simulation.profiles import body_height_mm
 from antcam_rc4.simulation.sdf3d import (
     SdfGrid,
     carve_moves,
@@ -95,6 +97,51 @@ def test_tool_sdf_zero_level_matches_the_profile() -> None:
             assert abs(got - want) < 5e-3, f"{tool.kind} r={offset}: {got:.4f} != {want:.4f}"
 
 
+def test_vbit_cone_stops_at_the_shank_diameter() -> None:
+    """A 30° V-bit on a Ø6 shank cannot remove a Ø11 cone 20 mm above the tip.
+
+    The removal volume is the *tool body*: the cone up to where it reaches the shank radius (11,2 mm
+    for 30°/Ø6), then the shank cylinder. Before, the cone kept widening without bound and the field
+    removed material well outside the shank.
+    """
+    tool = RevolvedToolProfile("vbit", 6.0, v_angle_deg=30.0)
+    height = body_height_mm(tool)
+    assert height == pytest.approx(3.0 / np.tan(np.radians(15.0)), rel=1e-9)
+
+    def field(radius: float, dz: float) -> float:
+        return float(tool_sdf(np.array([radius]), np.array([0.0]), np.array([dz]), tool, 0.0, 0.0, 0.0, 100.0)[0])
+
+    assert field(2.0, height + 5.0) < 0.0  # inside the shank cylinder
+    assert field(3.5, height + 5.0) > 0.0  # outside it: the cone would have been Ø9 there
+    assert field(2.0, height - 1.0) < 0.0  # just below the shoulder the cone is Ø5.5, not Ø6
+    assert field(3.5, height - 1.0) > 0.0  # ... so 3.5 mm out is still air there
+    assert field(3.0, 0.5) > 0.0  # just above the tip the cone is narrow
+
+
+def test_removal_stops_at_the_end_of_the_flutes() -> None:
+    """Above the flutes the tool does not cut any more: that material stays (and the shank hits it)."""
+    tool = RevolvedToolProfile("flat", 6.0, flute_length_mm=5.0)
+    values = tool_sdf(
+        np.array([0.0, 0.0]),
+        np.array([0.0, 0.0]),
+        np.array([4.0, 6.0]),
+        tool,
+        0.0,
+        0.0,
+        0.0,
+        100.0,
+    )
+    assert values[0] < 0.0  # inside the flutes
+    assert values[1] > 0.0  # above them: nothing is removed
+
+    # Unknown flute length: the body is not capped above (the old behaviour), so this stays negative.
+    unbounded = RevolvedToolProfile("flat", 6.0)
+    unbounded_value = float(
+        tool_sdf(np.array([0.0]), np.array([0.0]), np.array([6.0]), unbounded, 0.0, 0.0, 0.0, 100.0)[0]
+    )
+    assert unbounded_value < 0.0
+
+
 def test_removed_volume_is_unbounded_above_the_tool_body() -> None:
     """A pocket deeper than the tool body must not keep a lid of material above it.
 
@@ -147,6 +194,24 @@ def test_segment_array_splits_moves_and_keeps_the_deepest_tip() -> None:
     deep = segment_array(plunge, chunk_mm=1.0)
     assert deep.shape == (1, 5)
     assert deep[0, 4] == 4.0  # the stamp height is the deepest point
+
+
+def test_carved_wall_has_no_offset_in_the_field() -> None:
+    """The stamp box needs a margin, like the GPU carve.
+
+    Without it the voxels just outside the box keep the untouched stock distance while the ones
+    inside are air, and the trilinear blend across that jump reports the wall as material tens of
+    millimetres deep (14,75 mm at a shank exactly tangent to the wall it cut).
+    """
+    stock = StockBounds(0.0, 0.0, 40.0, 40.0, 20.0, 0.0)
+    tool = RevolvedToolProfile("flat", 10.0)  # radius 5
+    grid = SdfGrid(stock, 0.5)
+    carve_moves(grid, [Move(MotionKind.CUT, (10.0, 20.0, 10.0), (30.0, 20.0, 10.0), 800.0)], tool, step_mm=0.5)
+
+    wall = np.array([[20.0, 15.0, 15.0], [20.0, 25.0, 15.0]])  # the two walls of the slot
+    assert np.abs(grid.sample(wall)).max() < 1.0
+    assert float(grid.sample(np.array([[20.0, 20.0, 15.0]]))[0]) > 1.0  # air in the slot
+    assert float(grid.sample(np.array([[20.0, 20.0, 5.0]]))[0]) < -1.0  # material below the floor
 
 
 def test_swept_segment_leaves_no_scallops() -> None:

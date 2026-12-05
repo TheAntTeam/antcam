@@ -8,7 +8,7 @@
 |---|---|
 | Data | 2026-12-05 |
 | GPU | AMD Radeon 760M Graphics (radeonsi, phoenix, ACO, DRM 3.64, 7.0.0-44-generic) (AMD) |
-| OpenGL | 4.6 (Core Profile) Mesa 26.0.8-1ubuntu0.3 |
+| OpenGL | 4.6 (Compatibility Profile) Mesa 26.0.8-1ubuntu0.3 |
 | Driver / OS | Linux-7.0.0-44-generic-x86_64-with-glibc2.43 |
 | Finestra | 1180×760 px |
 | Readback delle sonde | righe dall'alto: flip applicato in lettura |
@@ -19,10 +19,10 @@ Tasca `pocket` (utensile flat Ø3.175 mm, 208 primitive), finestra 1180×760, st
 
 | Risoluzione | Voxel | Memoria GPU | Carving | Frame | Frame (Mpixel/s) |
 |---|---:|---:|---:|---:|---:|
-| 0.200 mm | 3.3 M | 13 MB | 5.2 ms | 0.55 ms | 1636 |
-| 0.150 mm | 7.8 M | 31 MB | 10.6 ms | 0.51 ms | 1766 |
-| 0.100 mm | 25.4 M | 102 MB | 20.1 ms | 0.49 ms | 1821 |
-| 0.075 mm | 59.7 M | 239 MB | 28.0 ms | 0.64 ms | 1405 |
+| 0.200 mm | 3.3 M | 13 MB | 5.6 ms | 0.04 ms | 22566 |
+| 0.150 mm | 7.8 M | 31 MB | 11.4 ms | 0.03 ms | 26250 |
+| 0.100 mm | 25.4 M | 102 MB | 20.7 ms | 0.04 ms | 25150 |
+| 0.075 mm | 59.7 M | 239 MB | 34.2 ms | 0.04 ms | 24655 |
 
 ## 2. Errore dell'iso-superficie vs riferimento analitico
 
