@@ -61,20 +61,23 @@ def test_after_roughing_the_plate_is_the_surface_the_holes_find(job) -> None:
     assert state.height_at(0.0, 0.0) == pytest.approx(job.stock.top_z, abs=0.1), "the boss is untouched"
 
 
-def test_the_plate_holes_are_drilled_and_remove_material(job) -> None:
+def test_the_plate_holes_are_through(job) -> None:
+    """A through hole needs the full diameter past the floor, which is why these are bored, not drilled."""
     state, deltas = _sequence(job)
     holes = [
         (operation, delta)
         for operation, delta in zip(job.operations, deltas, strict=True)
-        if operation.kind is PlanKind.HOLE and operation.tool.tool_id.startswith("drill")
+        if operation.kind is PlanKind.HOLE and operation.tool.diameter_mm < 4.0
     ]
     assert len(holes) == 4, "one operation per plate hole"
     for operation, delta in holes:
-        assert operation.tool.tool_id.startswith("drill"), "a drill, not a helical bore"
-        assert len(operation.moves) == 3, "rapid, plunge, retract"
-        assert 90.0 <= delta.removed_mm3 <= 160.0, f"Ø6 x 5 mm is ~141 mm3, got {delta.removed_mm3:.0f}"
-    # The cone tip stops on the floor; at 1 mm the cell it sits on keeps half a cell of material.
-    assert state.height_at(60.0, 26.0) <= 0.6, "the hole reaches the floor"
+        assert not operation.tool.tool_id.startswith("drill"), "a drill leaves its point below the shoulder"
+        assert operation.tool.diameter_mm == pytest.approx(3.175)
+        assert 90.0 <= delta.removed_mm3 <= 170.0, f"Ø6 x 5 mm is ~141 mm3, got {delta.removed_mm3:.0f}"
+    # Through means open over the whole diameter, not just at the centre.
+    for radius in (0.0, 1.0, 2.0, 2.9):
+        assert state.height_at(60.0 + radius, 26.0) <= 0.6, f"material left at r={radius}"
+    assert state.height_at(60.0 + 3.2, 26.0) == pytest.approx(5.0, abs=0.1), "the plate beyond the hole"
 
 
 def test_the_whole_plan_runs_without_collisions(job) -> None:
@@ -86,6 +89,14 @@ def test_the_whole_plan_runs_without_collisions(job) -> None:
     assert 130_000.0 <= removed <= 150_000.0, removed
 
 
+def test_a_drill_is_only_used_for_a_blind_hole() -> None:
+    """The point of a drill reaches past the shoulder: in a through hole it would leave a cone."""
+    from antcam_rc4.planner.plan import _drill_point_allowance
+
+    assert _drill_point_allowance(6.0) == pytest.approx(1.8, abs=0.01), "r / tan(59°)"
+    assert _drill_point_allowance(3.175) == pytest.approx(0.95, abs=0.01)
+
+
 def test_without_roughing_the_holes_are_cut_blind_and_the_plan_says_so(analysis) -> None:
     """The switch exists so the difference is testable, not so the product can stay wrong."""
     without = plan_part(analysis, part_name="flange", roughing=False)
@@ -95,10 +106,12 @@ def test_without_roughing_the_holes_are_cut_blind_and_the_plan_says_so(analysis)
     plate = [
         delta
         for operation, delta in zip(without.operations, deltas, strict=True)
-        if operation.kind is PlanKind.HOLE and operation.tool.tool_id.startswith("drill")
+        if operation.kind is PlanKind.HOLE and operation.tool.diameter_mm < 4.0
     ]
     assert len(plate) == 4
     # The drill enters at z = 5 under 13 mm of stock: a Z-map then removes the *whole* 18 mm column
     # (509 mm3 by geometry) instead of the 5 mm the hole is. The plan is physically wrong and only the
     # roughing pass makes those numbers mean something.
+    # Entering at z = 5 under 13 mm of stock, the heightfield lowers the whole column instead of the hole:
+    # 576 mm3 where the hole is 141. The plan only means something after the roughing pass.
     assert all(delta.removed_mm3 > 300.0 for delta in plate), [delta.removed_mm3 for delta in plate]

@@ -470,17 +470,25 @@ def _plan_hole(
         f"(Ø{tool.diameter_mm:g} mm, stickout {TOOLS[hole_key].stickout_mm:g} mm)"
     )
     centre = ((feature.bbox_min[0] + feature.bbox_max[0]) * 0.5, (feature.bbox_min[1] + feature.bbox_max[1]) * 0.5)
-    drill = _matching_drill(diameter)
+    # A drill leaves its point (0.3 x Ø for a 118 degree tip) below the shoulder: a *through* hole would
+    # need the tip past the stock floor, which is under the machine table. An end mill bored in a helix
+    # reaches the floor flat, so through holes are bored and only blind ones are drilled.
+    through = abs(floor_z - float(stock.bottom_z)) <= 1e-6
+    drill = None if through else _matching_drill(diameter)
     if drill is not None:
         drill_tool = _tool_choice(TOOLS[drill], MATERIALS[material_key], MACHINES[machine_key], "pocket", tool_asset)
-        decisions.append(f"hole {feature.id}: drilled with Ø{TOOLS[drill].diameter_mm:g} mm ({drill})")
+        tip_allowance = _drill_point_allowance(float(TOOLS[drill].diameter_mm))
+        decisions.append(
+            f"hole {feature.id}: drilled with Ø{TOOLS[drill].diameter_mm:g} mm ({drill}), "
+            f"tip {tip_allowance:.2f} mm past the shoulder"
+        )
         return Operation(
             kind=PlanKind.HOLE,
             feature_id=feature.id,
             tool=drill_tool,
             depth_mm=depth,
-            moves=_drill_moves(centre, depth=depth, top_z=entry_z, stock=stock, tool=drill_tool),
-            notes=(f"drill {drill}",),
+            moves=_drill_moves(centre, depth=depth + tip_allowance, top_z=entry_z, stock=stock, tool=drill_tool),
+            notes=(f"drill {drill}", f"tip allowance {tip_allowance:.2f} mm"),
         )
     # The catalogue does not carry a `helix_capable` flag for end mills, but boring a hole with a helix
     # is what they do: the override is stated once, here, and kept in the notes.
@@ -694,6 +702,15 @@ def _tool_for_hole(
     spec = TOOLS[key]
     asset = ToolAsset.from_tool_spec(spec)
     return key, _tool_choice(spec, material_spec, machine_spec, "pocket", asset), asset
+
+
+def _drill_point_allowance(diameter_mm: float, point_angle_deg: float = 118.0) -> float:
+    """How far the point of a drill reaches past the shoulder: ``r / tan(angle / 2)``.
+
+    A blind hole drilled to its nominal depth is a conical floor; the tip has to go deeper by this much
+    for the full diameter to reach the flat bottom.
+    """
+    return (0.5 * diameter_mm) / math.tan(math.radians(0.5 * point_angle_deg))
 
 
 def _matching_drill(diameter_mm: float) -> str | None:

@@ -255,25 +255,34 @@ def test_the_product_has_a_separate_cam_tab() -> None:
     assert "_flush_pending_job" in source and "currentChanged" in source
 
 
-def test_a_drilled_hole_is_visible_in_the_view(qt_app, flange) -> None:
+def test_a_drilled_hole_is_visible_in_the_view(qt_app) -> None:
     """A drill cycle is one vertical line: from above it disappears. The view marks the hole instead."""
+    from antcam_rc4.planner import Job, Operation, PlanKind, ToolChoice
+    from antcam_rc4.simulation.contracts import MotionKind, Move, StockBounds
     from antcam_rc4.ui.toolpath_viewer import build_toolpath_lines, drill_mark
 
-    _analysis, job = flange
-    drill_index = next(index for index, operation in enumerate(job.operations) if operation.tool.kind == "drill")
-    operation = job.operations[drill_index]
-    mark = drill_mark(operation.moves, operation.tool.diameter_mm, COLORS[operation.kind])
+    tool = ToolChoice(
+        tool_id="drill_6mm",
+        kind="drill",
+        diameter_mm=6.0,
+        rpm=6000.0,
+        feed_mm_min=400.0,
+        plunge_feed_mm_min=100.0,
+    )
+    moves = (
+        Move(MotionKind.RAPID, (10.0, 10.0, 12.0), (10.0, 10.0, 5.5), 400.0),
+        Move(MotionKind.PLUNGE, (10.0, 10.0, 5.5), (10.0, 10.0, 0.0), 100.0),
+        Move(MotionKind.RAPID, (10.0, 10.0, 0.0), (10.0, 10.0, 12.0), 400.0),
+    )
+    operation = Operation(kind=PlanKind.HOLE, feature_id="hole", tool=tool, depth_mm=5.0, moves=moves)
+    job = Job(part="probe", stock=StockBounds(0.0, 0.0, 20.0, 20.0, 12.0, 0.0), operations=(operation,))
+
+    mark = drill_mark(operation.moves, tool.diameter_mm, COLORS[PlanKind.HOLE])
     assert len(mark) == 48 * 2, "one circle, two vertices per segment"
     xy = mark[:, :2]
-    assert xy[:, 0].max() - xy[:, 0].min() == pytest.approx(operation.tool.diameter_mm, abs=0.01)
-    assert xy[:, 1].max() - xy[:, 1].min() == pytest.approx(operation.tool.diameter_mm, abs=0.01)
+    assert xy[:, 0].max() - xy[:, 0].min() == pytest.approx(tool.diameter_mm, abs=0.01)
+    assert xy[:, 1].max() - xy[:, 1].min() == pytest.approx(tool.diameter_mm, abs=0.01)
 
-    # And the scene of that operation contains it: a 6 mm ring, not only a degenerate line. The other
-    # operations are in the scene too (dimmed), so the ring is read from the bright colour.
-    lines = build_toolpath_lines(job, active=frozenset({drill_index}))
-    bright = np.asarray(COLORS[operation.kind][:3], dtype=float)
-    own = lines[np.isclose(lines[:, 3:6], bright, atol=1e-4).all(axis=1)]
-    centre_x = operation.moves[0].start[0]
-    centre_y = operation.moves[0].start[1]
-    radius = np.hypot(own[:, 0] - centre_x, own[:, 1] - centre_y)
-    assert radius.max() == pytest.approx(operation.tool.diameter_mm * 0.5, abs=0.05)
+    lines = build_toolpath_lines(job)
+    radius = np.hypot(lines[:, 0] - 10.0, lines[:, 1] - 10.0)
+    assert radius.max() == pytest.approx(tool.diameter_mm * 0.5, abs=0.05)
