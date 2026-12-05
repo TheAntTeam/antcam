@@ -107,3 +107,44 @@ def carve_moves(
             cx = move.start[0] + (move.end[0] - move.start[0]) * t
             cy = move.start[1] + (move.end[1] - move.start[1]) * t
             grid.subtract(xx, yy, zz, tool_sdf(xx, yy, zz, tool, cx, cy, tip_z, top_z))
+
+
+def carve_stages(
+    bounds: StockBounds,
+    resolution_mm: float,
+    moves: tuple[Move, ...] | list[Move],
+    tool: RevolvedToolProfile,
+    *,
+    step_mm: float = 1.0,
+    stages: int = 40,
+) -> list[np.ndarray]:
+    """Return SDF snapshots at increasing carve progress, for continuous machining playback.
+
+    Each tool stamp is subtracted exactly once; a snapshot is captured every few stamps.
+    """
+    if tool.kind != "flat":
+        raise ValueError(f"3D SDF engine supports flat tools only for now, got {tool.kind!r}")
+    top_z = bounds.top_z
+    stamps: list[tuple[float, float, float]] = []
+    for move in moves:
+        if not move.is_cutting or move.length_mm <= 1e-12:
+            continue
+        samples = max(1, int(np.ceil(move.length_mm / step_mm)))
+        for index in range(samples + 1):
+            t = index / samples
+            stamps.append(
+                (
+                    move.start[0] + (move.end[0] - move.start[0]) * t,
+                    move.start[1] + (move.end[1] - move.start[1]) * t,
+                    float(move.start[2]),
+                )
+            )
+    grid = SdfGrid(bounds, resolution_mm)
+    xx, yy, zz = np.meshgrid(grid.x, grid.y, grid.z, indexing="ij")
+    snapshots: list[np.ndarray] = []
+    every = max(1, len(stamps) // stages)
+    for index, (cx, cy, tip_z) in enumerate(stamps):
+        grid.subtract(xx, yy, zz, tool_sdf(xx, yy, zz, tool, cx, cy, tip_z, top_z))
+        if (index + 1) % every == 0 or index == len(stamps) - 1:
+            snapshots.append(grid.values.copy())
+    return snapshots

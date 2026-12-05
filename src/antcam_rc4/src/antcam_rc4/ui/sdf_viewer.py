@@ -13,7 +13,7 @@ from __future__ import annotations
 import sys
 
 import numpy as np
-from PySide6.QtCore import QSize, Qt
+from PySide6.QtCore import QSize, Qt, QTimer
 from PySide6.QtGui import QAction, QMatrix4x4, QMouseEvent, QOpenGLContext, QWheelEvent
 from PySide6.QtOpenGL import (
     QOpenGLBuffer,
@@ -25,7 +25,7 @@ from PySide6.QtOpenGL import (
 from PySide6.QtOpenGLWidgets import QOpenGLWidget
 from PySide6.QtWidgets import QApplication, QMainWindow, QToolBar
 
-from antcam_rc4.simulation.sdf3d import SdfGrid, carve_moves
+from antcam_rc4.simulation.sdf3d import SdfGrid, carve_stages
 from antcam_rc4.ui.camera import OrbitCamera
 
 GL_FLOAT = 0x1406
@@ -53,8 +53,6 @@ uniform vec3 u_light_dir;
 out vec4 frag_color;
 
 float sample_sdf(vec3 p) {
-    // Outside the grid return the distance to the grid box (a safe lower bound of the distance
-    // to the material), so the march steps toward the volume instead of overshooting.
     vec3 he = 0.5 * u_cells * u_res;
     vec3 q = abs(p - (u_min_corner + he)) - he;
     float outside = length(max(q, vec3(0.0))) + min(max(q.x, max(q.y, q.z)), 0.0);
@@ -70,18 +68,20 @@ void main() {
     world.xyz /= world.w;
     vec3 rd = normalize(world.xyz - u_eye);
 
+    // Relaxed sphere tracing: the interpolated field is not a strict SDF, so step at ~60%
+    // of the sampled distance to avoid overshooting the surface.
     float t = 0.0;
-    float step = u_res * 0.5;
-    for (int i = 0; i < 512; i++) {
+    float eps = u_res * 0.25;
+    for (int i = 0; i < 1024; i++) {
         vec3 p = u_eye + rd * t;
         float d = sample_sdf(p);
-        if (d < step) break;
-        t += max(d, step);
-        if (t > 1000.0) break;
+        if (d < eps) break;
+        t += max(d, eps) * 0.6;
+        if (t > 2000.0) break;
     }
+
     vec3 p = u_eye + rd * t;
-    float d = sample_sdf(p);
-    if (d > step * 2.0) {
+    if (sample_sdf(p) > eps * 4.0) {
         frag_color = vec4(0.055, 0.060, 0.075, 1.0);
         return;
     }
@@ -94,9 +94,10 @@ void main() {
     ));
 
     float diff = max(dot(n, normalize(-u_light_dir)), 0.0);
-    bool top = p.z > u_min_corner.z + u_cells.z * u_res - 1e-3;
-    vec3 base = (top && n.z > 0.8) ? vec3(0.52, 0.67, 0.82) : vec3(0.95, 0.57, 0.20);
-    vec3 color = base * (0.30 + 0.82 * diff);
+    float ambient = 0.25;
+    vec3 color = vec3(0.52, 0.67, 0.82) * (ambient + 0.85 * diff);
+    // Slight warm tint on downward-facing (cut) surfaces so the pocket reads as machined.
+    if (n.z < 0.2) color = mix(color, vec3(0.95, 0.62, 0.35), 0.35 * (1.0 - n.z));
     frag_color = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
 }
 """
@@ -130,6 +131,19 @@ class SdfViewer(QOpenGLWidget):
         if self._ready:
             self.makeCurrent()
             self._upload_grid(grid)
+            self.doneCurrent()
+        if fit:
+            self.fit_view()
+        self.update()
+
+    def set_values(self, values, *, fit: bool = False) -> None:
+        """Replace the SDF values (e.g. one snapshot of a machining playback) and re-upload."""
+        if self._grid is None:
+            return
+        self._grid.values = values
+        if self._ready:
+            self.makeCurrent()
+            self._upload_grid(self._grid)
             self.doneCurrent()
         if fit:
             self.fit_view()
@@ -289,19 +303,72 @@ class SdfViewer(QOpenGLWidget):
 
 
 class SdfWindow(QMainWindow):
-    def __init__(self, grid: SdfGrid, parent=None) -> None:
+    def __init__(self, grid: SdfGrid, snapshots: list, parent=None) -> None:
         super().__init__(parent)
+        self._grid = grid
+        self._snapshots = snapshots
+        self._index = 0
         self._viewer = SdfViewer(self)
         self.setCentralWidget(self._viewer)
         self.setWindowTitle("AntCAM RC4 — SDF view")
         self.resize(1180, 760)
-        toolbar = QToolBar("View", self)
+        from PySide6.QtWidgets import QLabel, QSlider
+
+        self._timer = QTimer(self)
+        self._timer.setInterval(120)
+        self._timer.timeout.connect(self._tick)
+        toolbar = QToolBar("Simulation", self)
         toolbar.setMovable(False)
+        self._play_action = QAction("Play", self)
+        self._play_action.triggered.connect(self.play)
         reset = QAction("Reset view", self)
         reset.triggered.connect(self._viewer.fit_view)
+        self._slider = QSlider(Qt.Orientation.Horizontal, self)
+        self._slider.setRange(0, max(0, len(snapshots) - 1))
+        self._slider.valueChanged.connect(self._on_slider)
+        toolbar.addAction(self._play_action)
         toolbar.addAction(reset)
+        toolbar.addWidget(self._slider)
         self.addToolBar(toolbar)
+        self._status = QLabel(self)
+        self.statusBar().addWidget(self._status, 1)
         self._viewer.set_grid(grid, fit=True)
+        self._show(0)
+
+    def _show(self, index: int) -> None:
+        self._index = max(0, min(index, len(self._snapshots) - 1))
+        self._viewer.set_values(self._snapshots[self._index])
+        self._slider.blockSignals(True)
+        self._slider.setValue(self._index)
+        self._slider.blockSignals(False)
+        self._status.setText(f"stage {self._index + 1}/{len(self._snapshots)}")
+
+    def _on_slider(self, value: int) -> None:
+        self._show(value)
+
+    def play(self) -> None:
+        if self._index >= len(self._snapshots) - 1:
+            self._show(0)
+        self._timer.start()
+        self._play_action.setText("Pause")
+        self._play_action.triggered.disconnect()
+        self._play_action.triggered.connect(self.pause)
+
+    def pause(self) -> None:
+        self._timer.stop()
+        self._play_action.setText("Play")
+        self._play_action.triggered.disconnect()
+        self._play_action.triggered.connect(self.play)
+
+    def reset(self) -> None:
+        self.pause()
+        self._show(0)
+
+    def _tick(self) -> None:
+        if self._index >= len(self._snapshots) - 1:
+            self.pause()
+            return
+        self._show(self._index + 1)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -315,9 +382,9 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     stock, _, _, tool, moves = demo_session(demo_key=args.demo, backend_name="heightfield")
     grid = SdfGrid(stock, args.resolution)
-    carve_moves(grid, moves, tool, step_mm=1.0)
+    snapshots = carve_stages(stock, args.resolution, moves, tool, step_mm=1.0, stages=60)
     app = QApplication.instance() or QApplication(sys.argv)
-    window = SdfWindow(grid)
+    window = SdfWindow(grid, snapshots)
     window.show()
     return app.exec()
 
