@@ -289,13 +289,15 @@ def plan_part(
 # ---------------------------------------------------------------------- strategies
 
 
-def _horizontal_levels(analysis: PartAnalysis, stock: StockBounds) -> tuple[float, ...]:
-    """Z of the horizontal faces of the part below the stock top, highest first.
+def _roughing_levels(analysis: PartAnalysis, stock: StockBounds, stepdown_mm: float) -> tuple[float, ...]:
+    """The Z levels the roughing pass cuts, highest first.
 
-    The source is the recogniser: a ``face_planar`` feature whose bounding box has no Z extent *is* a
-    horizontal face, and its Z is the level. Nothing is inferred from the mesh.
+    Not only the horizontal faces: a slanted face (an arm, a chamfer) has no level of its own, so the pass
+    steps down at ``stepdown_mm`` and approves it as a staircase — the silhouette at each level decides what
+    is material and what is part. The floor is the lowest horizontal face below the stock top: below it the
+    contour does the work.
     """
-    levels: set[float] = set()
+    floors: list[float] = []
     for graph in analysis.graphs:
         if graph is None:
             continue
@@ -307,8 +309,19 @@ def _horizontal_levels(analysis: PartAnalysis, stock: StockBounds) -> tuple[floa
                 continue
             z = float(feature.bbox_min[2])
             if stock.bottom_z + 1e-6 < z < stock.top_z - 1e-6:
-                levels.add(round(z, 6))
-    return tuple(sorted(levels, reverse=True))
+                floors.append(round(z, 6))
+    if not floors:
+        return ()
+    floor = min(floors)
+    if stepdown_mm <= 0.0:
+        raise ValueError("stepdown_mm must be positive")
+    levels: list[float] = []
+    level = float(stock.top_z) - stepdown_mm
+    while level > floor + 1e-6:
+        levels.append(round(level, 6))
+        level -= stepdown_mm
+    levels.append(floor)
+    return tuple(levels)
 
 
 def _plan_roughing(
@@ -321,21 +334,31 @@ def _plan_roughing(
     machine_key: str,
     decisions: list[str],
 ) -> list[Operation]:
-    """Remove the stock above every horizontal level, outside the part's silhouette at that level.
+    """Remove the stock above the part, level by level.
 
-    One operation per level: the material between the level above and this one, in the region the stock
-    has and the part does not. The part's outline is passed as an island, so the cutter stays clear of it
-    and leaves `ROUGHING_ALLOWANCE_MM` for the finishing profile.
+    Each level clears the material between the level above and itself, in the region the stock has and the
+    part's section at that level does not. The part's outline is passed as an island, so the cutter stays
+    clear of it and leaves `ROUGHING_ALLOWANCE_MM` for the finishing profile.
     """
-    operations: list[Operation] = []
-    previous = float(stock.top_z)
+    tool_key, tool, tool_asset, reaches = _tool_for_depth(
+        float(stock.top_z - stock.bottom_z), material_key=material_key, machine_key=machine_key
+    )
+    if not reaches:
+        decisions.append(f"roughing: no cutter reaches {stock.top_z - stock.bottom_z:.1f} mm, skipped")
+        return []
+    levels = _roughing_levels(analysis, stock, 0.5 * tool.diameter_mm)
+    if not levels:
+        decisions.append("roughing: the part has no horizontal floor below the stock top, skipped")
+        return []
     rectangle = [
         (stock.min_x, stock.min_y),
         (stock.max_x, stock.min_y),
         (stock.max_x, stock.max_y),
         (stock.min_x, stock.max_y),
     ]
-    for level in _horizontal_levels(analysis, stock):
+    operations: list[Operation] = []
+    previous = float(stock.top_z)
+    for level in levels:
         depth = previous - level
         if depth <= 1e-6:
             previous = level
@@ -354,14 +377,10 @@ def _plan_roughing(
             decisions.append(f"roughing to z={level:.3f}: the part has no silhouette there, skipped")
             previous = level
             continue
-        tool_key, tool, tool_asset, reaches = _tool_for_depth(
-            previous - stock.bottom_z, material_key=material_key, machine_key=machine_key
-        )
-        if not reaches:
-            decisions.append(f"roughing to z={level:.3f}: no cutter reaches {depth:.1f} mm, skipped")
+        region_mm2 = (stock.max_x - stock.min_x) * (stock.max_y - stock.min_y) - kept_area_mm2
+        if region_mm2 <= 1.0:
             previous = level
             continue
-        region_mm2 = (stock.max_x - stock.min_x) * (stock.max_y - stock.min_y) - kept_area_mm2
         result = clear_area(
             tool_asset,
             material,
@@ -369,7 +388,7 @@ def _plan_roughing(
             holes=tuple(islands),
             settings=ClearingSettings(
                 depth_mm=depth,
-                stepdown_mm=0.5 * tool.diameter_mm,
+                stepdown_mm=depth,
                 stepover_mm=0.4 * tool.diameter_mm,
                 stock_allowance_mm=ROUGHING_ALLOWANCE_MM,
                 available_ramp_length_mm=_perimeter_mm(rectangle),
@@ -384,7 +403,7 @@ def _plan_roughing(
         settings = _motion_settings(tool, stock, top_z=previous)
         decisions.append(
             f"roughing to z={level:.3f}: {region_mm2:.0f} mm² × {depth:.2f} mm with {tool_key}, "
-            f"{len(result.loops)} loops, {result.depth_passes} passes"
+            f"{len(result.loops)} loops"
         )
         operations.append(
             Operation(

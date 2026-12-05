@@ -37,18 +37,25 @@ def _sequence(job):
 
 
 def test_the_plan_starts_by_removing_the_stock_above_the_part(job) -> None:
-    first = job.operations[0]
-    assert first.kind is PlanKind.ROUGHING, "the material goes away before anything is cut into it"
-    assert first.depth_mm == pytest.approx(13.0, abs=0.01), "from the stock top to the plate level"
-    assert first.tool.diameter_mm == pytest.approx(6.0), "the shop's larger cutter for bulk removal"
-    assert first.moves, "the roughing pass has moves"
+    """The roughing pass steps down one level at a time, so a slanted face is approximated as a staircase."""
+    roughing = [operation for operation in job.operations if operation.kind is PlanKind.ROUGHING]
+    assert roughing and job.operations[0].kind is PlanKind.ROUGHING, (
+        "the material goes away before anything is cut into it"
+    )
+    assert sum(operation.depth_mm for operation in roughing) == pytest.approx(13.0, abs=0.01)
+    assert all(operation.tool.diameter_mm == pytest.approx(6.0) for operation in roughing)
+    assert all(operation.moves for operation in roughing)
+    # Levels descend: 3 mm steps down to the plate level, which is the last one.
+    assert len(roughing) == 5
 
 
 def test_after_roughing_the_plate_is_the_surface_the_holes_find(job) -> None:
     """This is the whole point: 13 mm of stock are gone where the plate holes are."""
-    roughing = job.operations[0]
     state = MaterialState(job.stock, resolution_mm=1.0)
-    state.apply(roughing.moves, roughing.tool.to_profile())
+    for operation in job.operations:
+        if operation.kind is not PlanKind.ROUGHING:
+            break
+        state.apply(operation.moves, operation.tool.to_profile())
     for x, y in PLATE_HOLES:
         assert state.height_at(x, y) == pytest.approx(5.0, abs=0.1)
     assert state.height_at(0.0, 0.0) == pytest.approx(job.stock.top_z, abs=0.1), "the boss is untouched"

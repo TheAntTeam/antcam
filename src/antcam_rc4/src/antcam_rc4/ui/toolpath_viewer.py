@@ -49,6 +49,7 @@ __all__ = [
     "OperationGroup",
     "ToolpathPanel",
     "build_toolpath_lines",
+    "drill_mark",
     "group_operations",
     "operation_lines",
 ]
@@ -80,6 +81,31 @@ Color = tuple[float, float, float, float]
 
 def _dim(color: Color, factor: float) -> Color:
     return (color[0] * factor, color[1] * factor, color[2] * factor, color[3])
+
+
+def drill_mark(moves: tuple[Move, ...], diameter_mm: float, color: Color, *, segments: int = 48) -> np.ndarray:
+    """A circle on the surface where a drill enters.
+
+    A drill cycle is one vertical line: invisible from above, which is how the view is read. CAM software
+    draws the hole instead, and so do we — the circle is the drill's diameter, in the operation's colour.
+    """
+    if not moves or diameter_mm <= 0.0:
+        return np.empty((0, 7), dtype=np.float32)
+    entry = max(moves, key=lambda move: move.start[2])
+    centre = (entry.start[0], entry.start[1], entry.start[2])
+    radius = 0.5 * diameter_mm
+    angles = np.linspace(0.0, 2.0 * np.pi, segments + 1, dtype=np.float32)
+    ring = np.stack(
+        (centre[0] + radius * np.cos(angles), centre[1] + radius * np.sin(angles), np.full_like(angles, centre[2])),
+        axis=1,
+    ).astype(np.float32)
+    positions = np.empty((segments * 2, 3), dtype=np.float32)
+    positions[0::2] = ring[:-1]
+    positions[1::2] = ring[1:]
+    colors = np.empty((segments * 2, 3), dtype=np.float32)
+    colors[:] = color[:3]
+    alphas = np.full((segments * 2, 1), color[3], dtype=np.float32)
+    return np.concatenate((positions, colors, alphas), axis=1)
 
 
 def operation_lines(moves: tuple[Move, ...], color: Color, *, include_rapids: bool = True) -> np.ndarray:
@@ -128,6 +154,10 @@ def build_toolpath_lines(
                 continue
             color = _dim(color, DIM_FACTOR)
         block = operation_lines(operation.moves, color, include_rapids=on_stage)
+        if operation.tool.kind == "drill":
+            # The drill cycle is a vertical line: mark the hole instead, or the operation disappears.
+            mark = drill_mark(operation.moves, operation.tool.diameter_mm, color)
+            block = mark if not len(block) else np.concatenate((block, mark), axis=0)
         if len(block):
             blocks.append(block)
     if not blocks:

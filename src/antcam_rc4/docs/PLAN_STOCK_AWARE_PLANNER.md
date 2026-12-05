@@ -183,16 +183,18 @@ isole". **Dipende da**: M1, M2.
 - `rapid_through_material` = 0 su tutte le operazioni di sgrossatura;
 - il profilo e i fori restano pianificabili (nessuna regressione sugli altri test).
 
-**Stato: fatto e attivo** — `roughing=True` è il default. Sul flange il piano parte con **una**
-operazione di sgrossatura (z = 5, 13 mm, Ø6) e poi lavora: sequenza applicata sullo stato, collisioni zero:
+**Stato: fatto e attivo** — `roughing=True` è il default. I livelli non sono solo le facce orizzontali: una
+faccia inclinata (braccio, smusso) non ha un livello suo, quindi la passata scende a **0,5 Ø** (3 mm) e la
+approva a gradoni, con la sagoma di *quel* livello a decidere cosa è pezzo. Sul flange: **5 livelli**
+(15 · 12 · 9 · 6 · 5 mm) e i bracci scendono a gradoni invece di restare a 18 mm. Sequenza sullo stato:
 
 | operazione | utensile | rimosso | collisioni |
 |---|---|---|---|
-| sgrossatura (18 → 5) | Ø6 flat | **121 852 mm³** | 0 |
-| foro Ø24 × 18 (elica) | Ø6 flat | 7 926 mm³ | 0 |
+| sgrossatura, 5 livelli (18 → 5) | Ø6 flat | **127 027 mm³** | 0 |
+| foro Ø24 × 18 (elica) | Ø6 flat | 7 890 mm³ | 0 |
 | quattro fori Ø6 | **drill_6mm** (3 mosse) | 119 mm³ ciascuno | 0 |
 | profilo passante | Ø6 flat | 12 000 mm³ | 0 |
-| **totale** | | **142 255 mm³** su 148 172 | **0** |
+| **totale** | | **147 394 mm³** su 148 172 (−0,5 %) | **0** |
 
 Le isole sono rispettate (path della sgrossatura a raggio minimo 19,50 mm dal centro boss) e il boss resta
 a 18 mm. Le 5 collisioni residue erano **artefatti della griglia**: la verifica ora usa una tolleranza di una
