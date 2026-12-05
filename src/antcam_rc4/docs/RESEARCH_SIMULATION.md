@@ -141,6 +141,28 @@ Criteri di decisione per la Fase B:
     per triangolo e upload VBO ridotto da ~9 MB a ~3-5 MB/frame;
   - le normali per-vertice sono calcolate **una volta** nel precompute e salvate nella mesh.
   - Risultato: CPU per frame ~27 ms → ~1-2 ms; precompute ~8 s → ~5,6 s.
+- **Step 0b (fatto, 2026-12-01)** — ottimizzazione del precompute `smooth_columns`:
+  - triangolazione a orecchio **inlined** (niente chiusura `sign` né tuple di membership) e
+    salto del test di convessità per colonne con ≤4 vertici (sempre convesse):
+    precompute 5,6 s → **~4,4 s** (78 ms/frame).
+
+## 5c. Analisi del precompute
+
+`material_meshes` su un frame medio di `smooth_columns` (128 ms/frame, ~8.900 colonne):
+
+| Costo | ms/frame | Note |
+|---|---:|---|
+| `_add_smooth_column` (loop per colonna) | 36 | assemblaggio vertici/triangoli in Python |
+| `numpy.asarray` (liste → array) | 31 | conversione finale di ~50k tuple |
+| `list.extend` + generatori | 31 | i due anelli top/bottom per colonna |
+| ear clipping (colonne concave) | 10 | già ottimizzato |
+
+Conclusione: il costo residuo è **Python per-colonna + conversione liste→array**, non Shapely.
+Le strade per ridurlo sono: (a) assemblaggio vettorizzato con `shapely.get_coordinates` e array
+preallocati; (b) non emettere i lati interni ridondanti delle colonne stock (servono solo al
+contorno esterno e al bordo tasca); (c) la **Fase B GPU** (dexel/image-space) che sostituisce
+del tutto questa rappresentazione.
+
 - **Prossimo**: simulazione/rappresentazione **su GPU** (tri-dexel in compute shader o depth-buffer
   Z-map) per eliminare anche l'upload per-frame e supportare sottosquadri/4° asse.
 

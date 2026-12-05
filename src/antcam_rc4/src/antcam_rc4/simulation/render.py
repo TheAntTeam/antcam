@@ -151,22 +151,12 @@ def _fan_indices(count: int) -> tuple[tuple[int, int, int], ...]:
     return tuple((0, index, index + 1) for index in range(1, count - 1))
 
 
-def _point_in_triangle(
-    p: tuple[float, float], a: tuple[float, float], b: tuple[float, float], c: tuple[float, float]
-) -> bool:
-    def sign(p1: tuple[float, float], p2: tuple[float, float], p3: tuple[float, float]) -> float:
-        return (p1[0] - p3[0]) * (p2[1] - p3[1]) - (p2[0] - p3[0]) * (p1[1] - p3[1])
-
-    d1 = sign(p, a, b)
-    d2 = sign(p, b, c)
-    d3 = sign(p, c, a)
-    has_neg = d1 < -1e-12 or d2 < -1e-12 or d3 < -1e-12
-    has_pos = d1 > 1e-12 or d2 > 1e-12 or d3 > 1e-12
-    return not (has_neg and has_pos)
-
-
 def _ear_clip_indices(base: list[tuple[float, float]]) -> tuple[tuple[int, int, int], ...]:
-    """Ear clipping for a simple (possibly concave) polygon; returns () when degenerate."""
+    """Ear clipping for a simple (possibly concave) polygon; returns () when degenerate.
+
+    Inlined point-in-triangle test: machining footprints have < 10 vertices, so the O(n^3)
+    Python loops are fast enough and avoid any Shapely call.
+    """
     count = len(base)
     if count < 3:
         return ()
@@ -191,11 +181,26 @@ def _ear_clip_indices(base: list[tuple[float, float]]) -> tuple[tuple[int, int, 
             prev = indices[(position - 1) % size]
             curr = indices[position]
             nxt = indices[(position + 1) % size]
-            a, b, c = base[prev], base[curr], base[nxt]
-            cross = (b[0] - a[0]) * (c[1] - b[1]) - (b[1] - a[1]) * (c[0] - b[0])
+            ax, ay = base[prev]
+            bx, by = base[curr]
+            cx, cy = base[nxt]
+            cross = (bx - ax) * (cy - by) - (by - ay) * (cx - bx)
             if (ccw and cross <= 1e-12) or (not ccw and cross >= -1e-12):
                 continue
-            if any(j not in (prev, curr, nxt) and _point_in_triangle(base[j], a, b, c) for j in indices):
+            blocked = False
+            for other in indices:
+                if other == prev or other == curr or other == nxt:
+                    continue
+                px, py = base[other]
+                d1 = (px - bx) * (ay - by) - (ax - bx) * (py - by)
+                d2 = (px - cx) * (by - cy) - (bx - cx) * (py - cy)
+                d3 = (px - ax) * (cy - ay) - (cx - ax) * (py - ay)
+                has_neg = d1 < -1e-12 or d2 < -1e-12 or d3 < -1e-12
+                has_pos = d1 > 1e-12 or d2 > 1e-12 or d3 > 1e-12
+                if not (has_neg and has_pos):
+                    blocked = True
+                    break
+            if blocked:
                 continue
             result.append((prev, curr, nxt))
             indices.pop(position)
@@ -225,7 +230,7 @@ def _add_smooth_column(
     base = [(float(x), float(y)) for x, y, _ in top]
     z0 = column.z0
     zs = [float(z) for _, _, z in top]
-    if _is_convex(base):
+    if count <= 4 or _is_convex(base):
         tri_indices = _fan_indices(count)
     else:
         tri_indices = _ear_clip_indices(base)
