@@ -72,9 +72,14 @@ class ToolChoice:
         """The simulation contract's tool: the plan and the simulator must not describe it differently."""
         spec = TOOLS[self.tool_id]
         kind = {"o_flute": "flat", "compression": "flat"}.get(self.kind, self.kind)
+        # A drill cuts on its axis, an end mill does not: the simulator refuses a plunge from a tool that
+        # is not declared for it, so the declaration travels with the profile.
+        drill = kind == "drill"
         return RevolvedToolProfile(
             kind,
             float(self.diameter_mm),
+            center_cutting=drill,
+            plunge_capable=drill,
             corner_radius_mm=float(getattr(spec, "corner_radius_mm", 0.0) or 0.0),
             v_angle_deg=getattr(spec, "v_angle_deg", None),
             tip_diameter_mm=float(getattr(spec, "tip_diameter_mm", 0.0) or 0.0),
@@ -167,6 +172,10 @@ ROUGHING_ALLOWANCE_MM = 0.5
 #: Offset used to ask "what is the part like just above this level". One micrometre: below the tessellation
 #: tolerance, so the probe never lands in another feature by accident.
 LEVEL_PROBE_MM = 1e-3
+
+#: How far above the surface a drill stops its rapid. Same idea as the motion layer's safe gap: the last
+#: half millimetre is a feed, so the rapid never touches the material at speed.
+DRILL_SAFE_GAP_MM = 0.5
 
 
 def plan_part(
@@ -677,11 +686,12 @@ def _drill_moves(
     """Rapid above the stock, down to the hole's own face, plunge to the depth, retract."""
     clearance_z = stock.top_z + 2.0
     start = (centre[0], centre[1], clearance_z)
-    top = (centre[0], centre[1], top_z)
+    # Down to just above the surface, then drill: a rapid that lands on the material is a collision.
+    surface = (centre[0], centre[1], top_z + DRILL_SAFE_GAP_MM)
     floor = (centre[0], centre[1], top_z - depth)
     return (
-        Move(MotionKind.RAPID, start, top, tool.feed_mm_min),
-        Move(MotionKind.PLUNGE, top, floor, tool.plunge_feed_mm_min),
+        Move(MotionKind.RAPID, start, surface, tool.feed_mm_min),
+        Move(MotionKind.PLUNGE, surface, floor, tool.plunge_feed_mm_min),
         Move(MotionKind.RAPID, floor, start, tool.feed_mm_min),
     )
 

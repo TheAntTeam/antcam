@@ -131,16 +131,20 @@ def _loops_to_moves(
     from_z = float(settings.top_z)
     for level_z in levels:
         ordered = order_loops(list(loops), start_point=start_xy)
-        for loop in ordered:
+        for loop_index, loop in enumerate(ordered):
             start = (float(loop.start[0]), float(loop.start[1]))
-            # Rapid policy: straight up, across at the clearance plane, then straight down to the surface
-            # above the cut. A diagonal rapid would travel below the plane while still moving in XY.
-            position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
-            position = _rapid(moves, position, (start[0], start[1], clearance_z), settings)
-            # Down to just above the surface, then feed the last gap: a rapid that lands on the cut surface
-            # is a collision waiting to happen (and the simulator says so).
-            position = _rapid(moves, position, (start[0], start[1], from_z + settings.safe_gap_mm), settings)
-            position = _cut(moves, position, (start[0], start[1], from_z), settings.plunge_feed_mm_min)
+            if loop_index == 0:
+                # Rapid policy between *levels*: straight up, across at the clearance plane, then straight
+                # down to the surface above the cut, and feed the last gap (a rapid that lands on the cut
+                # surface touches material at speed).
+                position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
+                position = _rapid(moves, position, (start[0], start[1], clearance_z), settings)
+                position = _rapid(moves, position, (start[0], start[1], from_z + settings.safe_gap_mm), settings)
+                position = _cut(moves, position, (start[0], start[1], from_z), settings.plunge_feed_mm_min)
+            else:
+                # Same level, next loop: stay down and link in the cut. Retracting here would drop the
+                # rapid back through material that this very pass has not removed yet.
+                position = _cut(moves, position, (start[0], start[1], level_z), settings.cut_feed_mm_min)
             position = _enter_and_cut(moves, position, loop, level_z, entry, settings)
             start_xy = start
         from_z = level_z

@@ -199,9 +199,21 @@ Le isole sono rispettate: la path della sgrossatura ha raggio minimo **19,50 mm*
 attiva**: i quattro fori della piastra passano da **0 a 160 mm³** perché lo stato dice che l'ingresso è a
 5,0 e non a 18,0.
 
-**Cosa manca per accenderla**: 26 `rapid_through_material` sulla sgrossatura — i rapidi scendono su colonne
-non ancora tagliate a quel livello (stessa classe del punto già noto: scendere dove il materiale è già
-asportato). Poi il criterio dei fori va espresso alla risoluzione di misura (1 mm) o misurato a 0,5 mm.
+**Cosa manca per accenderla**: 5 `rapid_through_material` residue, tutte ai *bordi*:
+
+- 1 sulla sgrossatura (move 737, ritiro da z = 12,8 a 20 a (34,8 · 32,1)): il livello inferiore copre una
+  regione più larga di quello superiore, quindi sopra il punto di ritiro il materiale c'è ancora. Rimedio:
+  ritirare dove la colonna è già stata tagliata (o allargare la regione del livello superiore);
+- 4 sui fori (ritiro da z = 0), artefatto del Z-map a 1 mm: la punta a cono del drill non pulisce l'intera
+  cella, che resta 0,5 mm più alta.
+
+Con il collegamento in taglio dei loop sullo stesso livello i rapidi nel materiale sono scesi **da 26 a 1**.
+Il criterio dei fori va inoltre espresso alla risoluzione di misura (1 mm) o misurato a 0,5 mm.
+
+**Catalogo utensili** (limite: solo Ø3.175 e Ø6, tipo libero): aggiunti `drill_3_175`, `drill_6mm`,
+`o_flute_6mm`, `compression_6mm`. Effetto: i quattro fori Ø6 della piastra sono ora **forati in un tuffo**
+(`drill_6mm`, 3 mosse) invece di essere bucati a elica (663 mosse), e il drill dichiara
+`center_cutting/plunge_capable` nel profilo di simulazione, altrimenti il verificatore lo rifiuta.
 
 Emerso e sistemato in questa fase: una rampa che non sta in un loop corto ora ripiega su un'elica invece di
 sollevare un'eccezione (senza, ogni regione di sgrossatura era impianificabile).

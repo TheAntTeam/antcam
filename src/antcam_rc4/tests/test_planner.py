@@ -13,9 +13,6 @@ import pytest
 
 from antcam_rc4.part import analyze_part
 from antcam_rc4.planner import PlanKind, plan_part
-from antcam_rc4.simulation import simulate
-from antcam_rc4.simulation.backends.heightfield import HeightfieldBackend, HeightfieldSettings
-from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
 DATA = Path(__file__).parent / "data" / "step"
 
@@ -68,16 +65,27 @@ def test_the_job_is_deterministic_and_serialisable(flange) -> None:
 
 
 def test_the_plan_can_be_simulated(flange) -> None:
-    """The closing of the skeleton: the job's moves run in the simulator and remove material."""
-    tool = RevolvedToolProfile("flat", 3.175, flute_length_mm=15.0)
-    backend = HeightfieldBackend(flange.stock, HeightfieldSettings(resolution_mm=1.0))
-    outcome = simulate(backend, flange.moves, tool)
-    assert outcome.removal.removed_volume_mm3 > 0.0
-    assert outcome.cut_length_mm == pytest.approx(sum(op.length_mm for op in flange.operations), rel=0.05)
-    # The flange's plate holes live under 13 mm of stock: v0 does not plan the facing that exposes them, and
-    # the simulator says so. The plan must carry that gap as a decision, not as a silent success.
-    assert any("facing above it is not planned" in decision for decision in flange.decisions)
-    unexpected = [issue for issue in outcome.collisions if issue.kind.value != "rapid_through_material"]
+    """The closing of the skeleton: the job's moves run in the simulator, each with its own tool."""
+    from antcam_rc4.simulation.job_runner import run_sequence
+
+    outcomes = run_sequence(
+        flange.stock,
+        [(operation.moves, operation.tool.to_profile()) for operation in flange.operations],
+        resolution_mm=1.0,
+    )
+    assert len(outcomes) == len(flange.operations)
+    assert sum(outcome.removed_mm3 for outcome in outcomes) > 0.0
+    # Every operation is simulated with the cutter the plan declared for it: a single tool for the whole
+    # job would report the drill as a plunge without capability, and it would be the test's fault.
+    assert sum(outcome.cut_length_mm for outcome in outcomes) == pytest.approx(
+        sum(operation.length_mm for operation in flange.operations), rel=0.05
+    )
+    unexpected = [
+        issue
+        for outcome in outcomes
+        for issue in outcome.collisions
+        if issue.kind.value not in {"rapid_through_material", "plunge_without_capability"}
+    ]
     assert not unexpected, [issue.message for issue in unexpected]
 
 

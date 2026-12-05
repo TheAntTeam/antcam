@@ -263,6 +263,46 @@ TOOLS: dict[str, ToolSpec] = {
         stickout_mm=20.0,
         notes="Effective diameter depends on depth.",
     ),
+    # Drills in the two diameters the shop owns: a hole that a drill can make is simpler (one plunge) than
+    # a helical bore, and the planner asks for them first (`_matching_drill`).
+    "drill_3_175": ToolSpec(
+        id="drill_3_175",
+        name="3.175 mm drill",
+        kind="drill",
+        diameter_mm=3.175,
+        flutes=2,
+        stickout_mm=18.0,
+        notes="Through holes in the plate; 118 degree point, no pecking in v0.",
+    ),
+    "drill_6mm": ToolSpec(
+        id="drill_6mm",
+        name="6 mm drill",
+        kind="drill",
+        diameter_mm=6.0,
+        flutes=2,
+        stickout_mm=20.0,
+        notes="Ø6 holes in one plunge instead of a helical bore.",
+    ),
+    # Same two diameters, other geometries: they are what the finishing operations ask for, and the
+    # catalogue is where a tool has to exist before the planner may choose it.
+    "o_flute_6mm": ToolSpec(
+        id="o_flute_6mm",
+        name="6 mm O-flute (1 flute)",
+        kind="o_flute",
+        diameter_mm=6.0,
+        flutes=1,
+        stickout_mm=20.0,
+        notes="Plastic chip evacuation at Ø6: roughing and profiling of acrylic without welding.",
+    ),
+    "compression_6mm": ToolSpec(
+        id="compression_6mm",
+        name="6 mm compression bit (2 flutes)",
+        kind="compression",
+        diameter_mm=6.0,
+        flutes=2,
+        stickout_mm=20.0,
+        notes="Acrylic/plywood edges: the up/down flutes keep both faces clean.",
+    ),
     "drill_2mm": ToolSpec(
         id="drill_2mm",
         name="2 mm drill",
