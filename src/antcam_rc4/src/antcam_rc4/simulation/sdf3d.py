@@ -1,0 +1,109 @@
+"""3D signed-distance-field material engine (CSG subtraction, no per-cell objects).
+
+The workpiece is a regular grid of signed distances (negative = inside material). The stock is a
+box; each tool position subtracts the tool's swept volume via ``sdf = max(sdf, -tool_sdf)``. The
+grid is rendered by GPU sphere tracing (``ui/sdf_viewer.py``).
+
+This is the "engine" representation the graphics-verifier papers describe (SDF / image-space CSG):
+smooth curved surfaces, real volume, and trivially parallel on the GPU.
+"""
+
+from __future__ import annotations
+
+import numpy as np
+
+from antcam_rc4.simulation.contracts import Move, StockBounds
+from antcam_rc4.simulation.profiles import RevolvedToolProfile
+
+__all__ = ["SdfGrid", "box_sdf", "carve_moves", "tool_sdf"]
+
+
+class SdfGrid:
+    """A regular 3D grid of signed distances plus its world-space mapping.
+
+    The grid extends ``margin_mm`` beyond the stock so there are outside voxels (needed for sphere
+    tracing to enter the volume from the outside).
+    """
+
+    def __init__(self, bounds: StockBounds, resolution_mm: float, margin_mm: float | None = None) -> None:
+        self.bounds = bounds
+        self.resolution_mm = float(resolution_mm)
+        self.margin_mm = float(margin_mm if margin_mm is not None else 2.0 * resolution_mm)
+        self.min_corner = (
+            bounds.min_x - self.margin_mm,
+            bounds.min_y - self.margin_mm,
+            bounds.bottom_z - self.margin_mm,
+        )
+        width = bounds.width_x + 2.0 * self.margin_mm
+        height = bounds.width_y + 2.0 * self.margin_mm
+        depth = bounds.height_z + 2.0 * self.margin_mm
+        self.nx = max(1, int(np.ceil(width / resolution_mm)))
+        self.ny = max(1, int(np.ceil(height / resolution_mm)))
+        self.nz = max(1, int(np.ceil(depth / resolution_mm)))
+        xs = self.min_corner[0] + (np.arange(self.nx) + 0.5) * resolution_mm
+        ys = self.min_corner[1] + (np.arange(self.ny) + 0.5) * resolution_mm
+        zs = self.min_corner[2] + (np.arange(self.nz) + 0.5) * resolution_mm
+        self.x, self.y, self.z = xs, ys, zs
+        self.values = box_sdf(*np.meshgrid(xs, ys, zs, indexing="ij"), bounds).astype(np.float32)
+
+    def subtract(self, x: np.ndarray, y: np.ndarray, z: np.ndarray, sdf: np.ndarray) -> None:
+        """CSG-subtract an SDF field (negative inside the removed region)."""
+        self.values = np.maximum(self.values, -sdf).astype(np.float32)
+
+
+def box_sdf(x: np.ndarray, y: np.ndarray, z: np.ndarray, bounds: StockBounds) -> np.ndarray:
+    """Exact signed distance to an axis-aligned box, negative inside."""
+    cx = (bounds.min_x + bounds.max_x) * 0.5
+    cy = (bounds.min_y + bounds.max_y) * 0.5
+    cz = (bounds.bottom_z + bounds.top_z) * 0.5
+    qx = np.abs(x - cx) - bounds.width_x * 0.5
+    qy = np.abs(y - cy) - bounds.width_y * 0.5
+    qz = np.abs(z - cz) - bounds.height_z * 0.5
+    outside = np.sqrt(np.maximum(qx, 0.0) ** 2 + np.maximum(qy, 0.0) ** 2 + np.maximum(qz, 0.0) ** 2)
+    inside = np.minimum(np.maximum(qx, np.maximum(qy, qz)), 0.0)
+    return outside + inside
+
+
+def tool_sdf(
+    x: np.ndarray,
+    y: np.ndarray,
+    z: np.ndarray,
+    tool: RevolvedToolProfile,
+    cx: float,
+    cy: float,
+    tip_z: float,
+    top_z: float,
+) -> np.ndarray:
+    """Exact signed distance to a flat-end vertical cylinder (negative inside the removed volume)."""
+    radius = float(tool.radius_mm)
+    d2d = np.hypot(x - cx, y - cy) - radius
+    dz_top = z - top_z
+    dz_bot = tip_z - z
+    d = np.maximum(d2d, np.maximum(dz_top, dz_bot))
+    outside = np.sqrt(np.maximum(d2d, 0.0) ** 2 + np.maximum(np.maximum(dz_top, dz_bot), 0.0) ** 2)
+    return np.where(d > 0.0, outside, d)
+
+
+def carve_moves(
+    grid: SdfGrid,
+    moves: tuple[Move, ...] | list[Move],
+    tool: RevolvedToolProfile,
+    *,
+    step_mm: float = 1.0,
+) -> None:
+    """Subtract every move's swept volume by stamping the tool at regular intervals."""
+    if tool.kind != "flat":
+        raise ValueError(f"3D SDF engine supports flat tools only for now, got {tool.kind!r}")
+    top_z = grid.bounds.top_z
+    xx, yy, zz = np.meshgrid(grid.x, grid.y, grid.z, indexing="ij")
+    for move in moves:
+        if not move.is_cutting or move.length_mm <= 1e-12:
+            continue
+        tip_z = float(move.start[2])
+        length = move.length_mm
+        samples = max(1, int(np.ceil(length / step_mm)))
+        for index in range(samples + 1):
+            t = index / samples
+            cx = move.start[0] + (move.end[0] - move.start[0]) * t
+            cy = move.start[1] + (move.end[1] - move.start[1]) * t
+            grid.subtract(xx, yy, zz, tool_sdf(xx, yy, zz, tool, cx, cy, tip_z, top_z))
