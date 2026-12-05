@@ -2,7 +2,8 @@
 
 The workpiece is a regular grid of signed distances (negative = inside material). The stock is a
 box; each tool position subtracts the tool's swept volume via ``sdf = max(sdf, -tool_sdf)``. The
-grid is rendered by GPU sphere tracing (``ui/sdf_viewer.py``).
+grid is rendered by extracting a triangle mesh (marching cubes, ``ui/sdf_viewer.py``) or by GPU
+sphere tracing.
 
 This is the "engine" representation the graphics-verifier papers describe (SDF / image-space CSG):
 smooth curved surfaces, real volume, and trivially parallel on the GPU.
@@ -15,15 +16,11 @@ import numpy as np
 from antcam_rc4.simulation.contracts import Move, StockBounds
 from antcam_rc4.simulation.profiles import RevolvedToolProfile
 
-__all__ = ["SdfGrid", "box_sdf", "carve_moves", "tool_sdf"]
+__all__ = ["SdfGrid", "box_sdf", "carve_moves", "carve_stages", "tool_sdf"]
 
 
 class SdfGrid:
-    """A regular 3D grid of signed distances plus its world-space mapping.
-
-    The grid extends ``margin_mm`` beyond the stock so there are outside voxels (needed for sphere
-    tracing to enter the volume from the outside).
-    """
+    """A regular 3D grid of signed distances plus its world-space mapping."""
 
     def __init__(self, bounds: StockBounds, resolution_mm: float, margin_mm: float | None = None) -> None:
         self.bounds = bounds
@@ -45,10 +42,6 @@ class SdfGrid:
         zs = self.min_corner[2] + (np.arange(self.nz) + 0.5) * resolution_mm
         self.x, self.y, self.z = xs, ys, zs
         self.values = box_sdf(*np.meshgrid(xs, ys, zs, indexing="ij"), bounds).astype(np.float32)
-
-    def subtract(self, x: np.ndarray, y: np.ndarray, z: np.ndarray, sdf: np.ndarray) -> None:
-        """CSG-subtract an SDF field (negative inside the removed region)."""
-        self.values = np.maximum(self.values, -sdf).astype(np.float32)
 
 
 def box_sdf(x: np.ndarray, y: np.ndarray, z: np.ndarray, bounds: StockBounds) -> np.ndarray:
@@ -84,6 +77,43 @@ def tool_sdf(
     return np.where(d > 0.0, outside, d)
 
 
+def _stamp(grid: SdfGrid, tool: RevolvedToolProfile, cx: float, cy: float, tip_z: float) -> None:
+    """Subtract one tool stamp, touching only the voxels inside the tool's bounding box."""
+    res = grid.resolution_mm
+    radius = float(tool.radius_mm)
+    top_z = grid.bounds.top_z
+    ix0 = max(0, int((cx - radius - grid.min_corner[0]) / res))
+    ix1 = min(grid.nx, int((cx + radius - grid.min_corner[0]) / res) + 1)
+    iy0 = max(0, int((cy - radius - grid.min_corner[1]) / res))
+    iy1 = min(grid.ny, int((cy + radius - grid.min_corner[1]) / res) + 1)
+    iz0 = max(0, int((tip_z - grid.min_corner[2]) / res))
+    iz1 = min(grid.nz, int((top_z - grid.min_corner[2]) / res) + 1)
+    if ix0 >= ix1 or iy0 >= iy1 or iz0 >= iz1:
+        return
+    xx, yy, zz = np.meshgrid(grid.x[ix0:ix1], grid.y[iy0:iy1], grid.z[iz0:iz1], indexing="ij")
+    removed = tool_sdf(xx, yy, zz, tool, cx, cy, tip_z, top_z)
+    target = grid.values[ix0:ix1, iy0:iy1, iz0:iz1]
+    grid.values[ix0:ix1, iy0:iy1, iz0:iz1] = np.maximum(target, -removed).astype(np.float32)
+
+
+def _stamps(moves: tuple[Move, ...] | list[Move], step_mm: float) -> list[tuple[float, float, float]]:
+    out: list[tuple[float, float, float]] = []
+    for move in moves:
+        if not move.is_cutting or move.length_mm <= 1e-12:
+            continue
+        samples = max(1, int(np.ceil(move.length_mm / step_mm)))
+        for index in range(samples + 1):
+            t = index / samples
+            out.append(
+                (
+                    move.start[0] + (move.end[0] - move.start[0]) * t,
+                    move.start[1] + (move.end[1] - move.start[1]) * t,
+                    float(move.start[2]),
+                )
+            )
+    return out
+
+
 def carve_moves(
     grid: SdfGrid,
     moves: tuple[Move, ...] | list[Move],
@@ -94,19 +124,8 @@ def carve_moves(
     """Subtract every move's swept volume by stamping the tool at regular intervals."""
     if tool.kind != "flat":
         raise ValueError(f"3D SDF engine supports flat tools only for now, got {tool.kind!r}")
-    top_z = grid.bounds.top_z
-    xx, yy, zz = np.meshgrid(grid.x, grid.y, grid.z, indexing="ij")
-    for move in moves:
-        if not move.is_cutting or move.length_mm <= 1e-12:
-            continue
-        tip_z = float(move.start[2])
-        length = move.length_mm
-        samples = max(1, int(np.ceil(length / step_mm)))
-        for index in range(samples + 1):
-            t = index / samples
-            cx = move.start[0] + (move.end[0] - move.start[0]) * t
-            cy = move.start[1] + (move.end[1] - move.start[1]) * t
-            grid.subtract(xx, yy, zz, tool_sdf(xx, yy, zz, tool, cx, cy, tip_z, top_z))
+    for cx, cy, tip_z in _stamps(moves, step_mm):
+        _stamp(grid, tool, cx, cy, tip_z)
 
 
 def carve_stages(
@@ -118,33 +137,15 @@ def carve_stages(
     step_mm: float = 1.0,
     stages: int = 40,
 ) -> list[np.ndarray]:
-    """Return SDF snapshots at increasing carve progress, for continuous machining playback.
-
-    Each tool stamp is subtracted exactly once; a snapshot is captured every few stamps.
-    """
+    """Return SDF snapshots at increasing carve progress, for continuous machining playback."""
     if tool.kind != "flat":
         raise ValueError(f"3D SDF engine supports flat tools only for now, got {tool.kind!r}")
-    top_z = bounds.top_z
-    stamps: list[tuple[float, float, float]] = []
-    for move in moves:
-        if not move.is_cutting or move.length_mm <= 1e-12:
-            continue
-        samples = max(1, int(np.ceil(move.length_mm / step_mm)))
-        for index in range(samples + 1):
-            t = index / samples
-            stamps.append(
-                (
-                    move.start[0] + (move.end[0] - move.start[0]) * t,
-                    move.start[1] + (move.end[1] - move.start[1]) * t,
-                    float(move.start[2]),
-                )
-            )
+    stamps = _stamps(moves, step_mm)
     grid = SdfGrid(bounds, resolution_mm)
-    xx, yy, zz = np.meshgrid(grid.x, grid.y, grid.z, indexing="ij")
     snapshots: list[np.ndarray] = []
     every = max(1, len(stamps) // stages)
     for index, (cx, cy, tip_z) in enumerate(stamps):
-        grid.subtract(xx, yy, zz, tool_sdf(xx, yy, zz, tool, cx, cy, tip_z, top_z))
+        _stamp(grid, tool, cx, cy, tip_z)
         if (index + 1) % every == 0 or index == len(stamps) - 1:
             snapshots.append(grid.values.copy())
     return snapshots

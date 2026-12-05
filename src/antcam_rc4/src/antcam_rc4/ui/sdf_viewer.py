@@ -64,9 +64,7 @@ _CUT = np.array([0.95, 0.62, 0.35], dtype=np.float32)
 def extract_mesh(grid: SdfGrid) -> tuple[np.ndarray, np.ndarray, np.ndarray]:
     """Marching cubes on the SDF grid -> (positions, triangles, per-vertex colors)."""
     res = grid.resolution_mm
-    verts, faces, _, _ = measure.marching_cubes(
-        grid.values, level=0.0, spacing=(res, res, res), method="lewiner"
-    )
+    verts, faces, _, _ = measure.marching_cubes(grid.values, level=0.0, spacing=(res, res, res), method="lewiner")
     verts = verts.astype(np.float32)
     verts[:, 0] += grid.min_corner[0]
     verts[:, 1] += grid.min_corner[1]
@@ -323,11 +321,11 @@ def main(argv: list[str] | None = None) -> int:
 
     parser = argparse.ArgumentParser(description="AntCAM SDF material view")
     parser.add_argument("--demo", choices=["pocket", "vbit", "ball"], default="pocket")
-    parser.add_argument("--resolution", type=float, default=0.4)
+    parser.add_argument("--resolution", type=float, default=0.2)
     args = parser.parse_args(argv)
     stock, _, _, tool, moves = demo_session(demo_key=args.demo, backend_name="heightfield")
     grid = SdfGrid(stock, args.resolution)
-    snapshots = carve_stages(stock, args.resolution, moves, tool, step_mm=1.0, stages=60)
+    snapshots = carve_stages(stock, args.resolution, moves, tool, step_mm=0.5, stages=60)
     app = QApplication.instance() or QApplication(sys.argv)
     window = SdfWindow(grid, snapshots)
     window.show()
