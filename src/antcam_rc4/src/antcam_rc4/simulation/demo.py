@@ -277,6 +277,47 @@ def collision_demo_check(demo: CollisionDemo, resolution_mm: float = 0.5):
     )
 
 
+@dataclass(frozen=True, slots=True)
+class DemoScene:
+    """What a demo key means to a *viewer*: stock, tool, path, and the holder to track (if any).
+
+    One function decides this for every key (`scene_for_demo`) so a view cannot build the scene for one
+    demo and forget to rebuild it when switching to another — the stock of the collision demo (80x80x40
+    with a standing rib) used to stay on screen when moving back to a normal job.
+    """
+
+    key: str
+    title: str
+    stock: StockBounds
+    tool: RevolvedToolProfile
+    moves: tuple[Move, ...]
+    holder: HolderProfile | None = None
+    resolution_mm: float | None = None
+
+
+def scene_for_demo(key: str, *, base_resolution_mm: float = 0.1) -> DemoScene:
+    """Scene of ``key``: the collision demo carries a holder, every other job comes from the catalogue."""
+    collision = collision_demo()
+    if key == collision.key:
+        return DemoScene(
+            key=key,
+            title=f"AntCAM RC4 — {collision.name}",
+            stock=collision.stock,
+            tool=collision.tool,
+            moves=tuple(collision.moves),
+            holder=collision.holder,
+            resolution_mm=max(base_resolution_mm, collision.resolution_mm),
+        )
+    stock, _, _, tool, moves = demo_session(demo_key=key, backend_name="heightfield")
+    return DemoScene(
+        key=key,
+        title=f"AntCAM RC4 — GPU SDF view · {tool.kind} Ø{tool.diameter_mm:g} mm",
+        stock=stock,
+        tool=tool,
+        moves=tuple(moves),
+    )
+
+
 def demo_session(
     *,
     demo_key: str = "pocket",

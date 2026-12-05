@@ -1278,7 +1278,7 @@ class SdfGpuViewer(QOpenGLWidget):
     ) -> None:
         """Replace the whole scene (stock, tool, path): used when the demo changes."""
         if self._atlas is not None:
-            raise RuntimeError("brick mode is a static scene (M2): it cannot switch demos yet")
+            raise RuntimeError("a pre-packed atlas is a static scene: rebuild it for the new demo instead of switching")
         self._grid = grid
         self._primitives = np.ascontiguousarray(primitives, dtype=np.float32)
         self._top_z = float(top_z)
@@ -1950,37 +1950,30 @@ class SdfGpuWindow(QMainWindow):
             self._demo_combo.setCurrentIndex(index)
 
     def _on_demo_changed(self, _index: int) -> None:
+        """Rebuild the scene for the selected demo — for **every** demo, not only for the collision one."""
         key = self._demo_combo.currentData()
         if not key:
             return
-        from antcam_rc4.simulation.demo import collision_demo, demo_session
+        from antcam_rc4.simulation.demo import scene_for_demo
         from antcam_rc4.simulation.sdf3d import segment_array
 
         self.pause()
-        if key == collision_demo().key:
-            demo = collision_demo()
-            grid = SdfGrid(demo.stock, max(self._resolution, demo.resolution_mm))
-            primitives = segment_array(demo.moves, chunk_mm=1.0)
-            self._total = int(primitives.shape[0])
-            self._per_step = max(1, self._total // max(1, self._steps))
-            self._slider.setRange(0, self._total)
-            self._slider.setValue(0)
-            self._viewer.set_scene(grid, primitives, demo.stock.top_z, demo.tool, tracked=demo.holder)
-            self._update_status(0)
-            self.setWindowTitle(f"AntCAM RC4 — {demo.name}")
-            return
-
-        stock, _, _, tool, moves = demo_session(demo_key=key, backend_name="heightfield")
-        primitives = segment_array(moves, chunk_mm=1.0)
+        scene = scene_for_demo(key, base_resolution_mm=self._resolution)
+        primitives = segment_array(scene.moves, chunk_mm=1.0)
+        grid = SdfGrid(scene.stock, scene.resolution_mm or self._resolution)
         self._total = int(primitives.shape[0])
         self._per_step = max(1, self._total // max(1, self._steps))
         self._slider.setRange(0, self._total)
         self._slider.setValue(0)
-        self._viewer.set_tool(tool, primitives)
-        self._viewer.track_assembly(None)
-        self._viewer.set_assembly((0.0, 0.0, 0.0), None)
+        # One path for both branches: the stock, the tool and the path always come from the same scene,
+        # so switching away from the collision demo puts the catalogue's stock back.
+        self._viewer.set_scene(grid, primitives, scene.stock.top_z, scene.tool, tracked=scene.holder)
+        self._viewer.set_tool(scene.tool, primitives)
+        self._viewer.track_assembly(scene.holder)
+        if scene.holder is None:
+            self._viewer.set_assembly((0.0, 0.0, 0.0), None)
         self._update_status(0)
-        self.setWindowTitle(f"AntCAM RC4 — GPU SDF view · {tool.kind} Ø{tool.diameter_mm:g} mm")
+        self.setWindowTitle(scene.title)
 
     def _update_status(self, applied: int) -> None:
         self._status.setText(f"stamps {applied}/{self._total}")
