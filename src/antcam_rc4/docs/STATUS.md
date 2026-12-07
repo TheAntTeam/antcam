@@ -253,3 +253,12 @@ M4 fori dallo stato, M5 ordinamento a punteggio, M6 prodotto). Numeri di riferim
 passo 0,50 mm, 2 759 mm di percorso, 2 502 mm³ rimossi, 0 collisioni; sulle facce oblique resta un
 **rest mediano 0,00 mm** con gouge 0 (tolleranza mezza cella + pendenza × cella). Totale 146 322 mm³ su
 148 172, 12 operazioni. Manca la finitura delle **pareti verticali** (sovrametallo 0,5 mm).
+
+### Simulazione: gli stamp non entrano tutti in una texture (2026-12-06)
+
+La texture delle primitive ha **una riga per stamp**, e il driver rifiuta texture più alte di
+`GL_MAX_TEXTURE_SIZE` (16 384). La sgrossatura raggruppata ne ha **19 934**: il caricamento falliva in
+silenzio e **l'operazione non veniva carvata** — nella simulazione si vedeva solo il foro Ø24 (3 654 stamp),
+il più corto. Fix: `_job_stages` spezza un'operazione in blocchi da `MAX_STAMPS_PER_UPLOAD = 8000`, con lo
+stesso utensile, e `_upload_stamps` ora **solleva** invece di fallire muto. Costruito così il job del flange
+ha 13 stage (max 8 000 stamp) e la simulazione mostra tutta la sgrossatura.

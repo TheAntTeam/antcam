@@ -892,27 +892,54 @@ JOB_KEY = "__job__"
 
 @dataclass(frozen=True, slots=True)
 class _Stage:
-    """One operation of a job, ready to dispatch: its cutter, its stamps, its moves."""
+    """A block of one operation of a job, ready to dispatch: its cutter, its stamps, its moves."""
 
     moves: tuple
     tool: RevolvedToolProfile
     primitives: np.ndarray
+    operation_index: int = 0
 
     @property
     def count(self) -> int:
         return int(self.primitives.shape[0])
 
 
+#: Stamps per upload. The primitive texture has one row per stamp and a driver refuses a texture taller
+#: than GL_MAX_TEXTURE_SIZE (16 384 on most GPUs). Beyond that the upload failed *silently* and the
+#: operation never carved: only the shortest operation showed in the simulation.
+MAX_STAMPS_PER_UPLOAD = 8000
+
+
 def _job_stages(job, *, chunk_mm: float) -> list[_Stage]:
-    """The operations of ``job`` in plan order, each with its own tool and stamps."""
-    return [
-        _Stage(
-            moves=tuple(operation.moves),
-            tool=operation.tool.to_profile(),
-            primitives=segment_array(tuple(operation.moves), chunk_mm=chunk_mm),
-        )
-        for operation in job.operations
-    ]
+    """The operations of ``job`` in plan order, each with its own tool and stamps.
+
+    An operation with more stamps than one upload can carry becomes several consecutive stages with the
+    same cutter: the stock does not notice, the renderer stops losing the carving.
+    """
+    stages: list[_Stage] = []
+    for operation_index, operation in enumerate(job.operations):
+        primitives = segment_array(tuple(operation.moves), chunk_mm=chunk_mm)
+        tool = operation.tool.to_profile()
+        if len(primitives) <= MAX_STAMPS_PER_UPLOAD:
+            stages.append(
+                _Stage(
+                    moves=tuple(operation.moves),
+                    tool=tool,
+                    primitives=primitives,
+                    operation_index=operation_index,
+                )
+            )
+            continue
+        for start in range(0, len(primitives), MAX_STAMPS_PER_UPLOAD):
+            stages.append(
+                _Stage(
+                    moves=tuple(operation.moves) if start == 0 else (),
+                    tool=tool,
+                    primitives=primitives[start : start + MAX_STAMPS_PER_UPLOAD],
+                    operation_index=operation_index,
+                )
+            )
+    return stages
 
 
 class _DemoCombo(QComboBox):
@@ -1363,6 +1390,11 @@ class SdfGpuViewer(QOpenGLWidget):
         Row i, texel 0 holds the segment ``(x0, y0, x1, y1)``; row i, texel 1 holds ``(tip_z, 0, 0, 0)``.
         """
         count = max(1, self.total_stamps)
+        if count > 16384:
+            raise RuntimeError(
+                f"{count} stamps in one upload: the primitive texture cannot be that tall. Split the "
+                "operation (MAX_STAMPS_PER_UPLOAD) instead of carving nothing."
+            )
         if self._stamp_texture is not None and self._stamp_texture.height() != count:
             self._stamp_texture.destroy()
             self._stamp_texture = None
@@ -2125,6 +2157,7 @@ class SdfGpuPanel(QWidget):
         title: str,
         holder=None,
         resolution_mm: float | None = None,
+        primitives: np.ndarray | None = None,
     ) -> None:
         """Play an arbitrary scene: the stock, the path and the tool, already decided by the caller.
 
@@ -2134,7 +2167,8 @@ class SdfGpuPanel(QWidget):
 
         self.pause()
         self._resolution = float(resolution_mm or self._resolution)
-        primitives = segment_array(tuple(moves), chunk_mm=1.0)
+        if primitives is None:
+            primitives = segment_array(tuple(moves), chunk_mm=1.0)
         # The grid depends only on the stock and the resolution: switching operation in the same job must
         # not allocate (and upload) the whole field again.
         grid = self._sdf_grid
@@ -2299,6 +2333,7 @@ class SdfGpuPanel(QWidget):
             moves=first.moves,
             tool=first.tool,
             title=f"{job.part} — job completo ({len(self._stages)} operazioni)",
+            primitives=first.primitives,
         )
         self._position = 0
         self._current_stage = 0
@@ -2412,7 +2447,8 @@ class SdfGpuPanel(QWidget):
 
     def _update_status(self, applied: int) -> None:
         if self._is_whole_job() and self._job is not None and self._stages:
-            operation = self._job.operations[min(self._current_stage, len(self._stages) - 1)]
+            stage = self._stages[min(self._current_stage, len(self._stages) - 1)]
+            operation = self._job.operations[stage.operation_index]
             name = f" · {operation.kind.value} Ø{operation.tool.diameter_mm:g} mm"
             self._status.setText(
                 f"job {self._job.part}{name} · stamps {applied}/{self._total} · motore {self._engine_label()}"

@@ -215,6 +215,25 @@ def test_playback_carves_each_stamp_once(qt_app, flange_job) -> None:
         before = carved
         panel._carve_job_to(position)  # noqa: SLF001
         calls += carved - before
-    # One carve per frame (plus at most one per operation boundary), never a replay of the prefix.
-    assert calls <= 40 + len(flange_job.operations)
+    # One carve per frame (plus at most one per stage boundary — an operation may be split because the
+    # primitive texture cannot be taller than the driver allows), never a replay of the prefix.
+    assert calls <= 40 + len(panel._stages)  # noqa: SLF001
     assert panel._position == total  # noqa: SLF001
+
+
+def test_a_long_operation_is_split_before_it_overflows_the_stamp_texture(qt_app, flange_job) -> None:
+    """The primitive texture has one row per stamp and the driver caps its height: 19 934 did not upload.
+
+    The engine failed silently, so the simulation showed only the shortest operation. An operation with too
+    many stamps becomes several consecutive stages with the same cutter.
+    """
+    from antcam_rc4.ui.sdf_gpu_viewer import MAX_STAMPS_PER_UPLOAD, _job_stages
+
+    stages = _job_stages(flange_job, chunk_mm=1.0)
+    assert len(stages) > len(flange_job.operations), "the longest operation had to be split"
+    assert max(stage.count for stage in stages) <= MAX_STAMPS_PER_UPLOAD
+    assert MAX_STAMPS_PER_UPLOAD <= 8000, "well under GL_MAX_TEXTURE_SIZE"
+    # Every operation is still represented, in order, and the roughing is not a single giant upload.
+    covered = sorted({stage.operation_index for stage in stages})
+    assert covered == list(range(len(flange_job.operations)))
+    assert sum(stage.count for stage in stages) > 0

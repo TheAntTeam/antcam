@@ -341,18 +341,13 @@ def _plan_wall_finishing(
     machine_key: str,
     decisions: list[str],
 ) -> list[Operation]:
-    """Finish the vertical walls, one pass per roughing level, at zero stock allowance.
+    """Finish every wall, as **one group** of passes spaced by the cusp, then blend the base with a ball.
 
-    The roughing pass leaves half a millimetre on every wall on purpose, and its step-down shows as a
-    staircase. A profile pass around each level's silhouette removes both: the cutter runs one radius
-    outside the section, so the wall is cut exactly where the part is.
+    One operation, not one per level: the levels are the same work with the same cutter, and each starts
+    with the entry ramp the contour uses instead of a plunge — fewer retracts, fewer witness marks.
     """
     from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
 
-    # A wall is cut by the *flat* mill: its square corner reaches the floor at the base, while a ball
-    # would leave a fillet of its own radius there (measured: flat residuals 55 -> 190 with the ball). What
-    # changes is the spacing: the passes are set by the accepted cusp, not by the roughing step-down — the
-    # 3 mm step-down was exactly what left 3.54 mm of material on the steep and vertical cells.
     tool_key, tool, tool_asset, reaches = _tool_for_depth(
         float(stock.top_z - stock.bottom_z), material_key=material_key, machine_key=machine_key
     )
@@ -361,10 +356,10 @@ def _plan_wall_finishing(
         return []
     tool_spec = TOOLS[tool_key]
     stepover = scallop_stepover_mm(0.5 * float(tool_spec.diameter_mm), SURFACE_FINISHING_SCALLOP_MM)
-    # On a wall at angle theta a Z step of dz leaves a lateral step dz / sin(theta); matching the raster
-    # cusp needs dz = sin(theta) * stepover. 60 degrees is the conservative end of "steep".
+    # On a wall at angle theta a Z step dz leaves a lateral step dz / sin(theta): dz = sin(theta) * stepover
+    # matches the raster cusp, instead of the roughing's 3 mm which left exactly that much material.
     level_step = math.sin(math.radians(60.0)) * stepover
-    floors: list[float] = []
+    floors = []
     for graph in analysis.graphs:
         if graph is None:
             continue
@@ -379,25 +374,31 @@ def _plan_wall_finishing(
     if not floors:
         return []
     floor = min(floors)
-    levels = []
+    # Levels from the top down to *just above* the floor; the floor band belongs to the through profile.
+    # The loop must subtract the step unconditionally: clamping it to `floor + step` while testing against
+    # `floor` never advances and appends the same level forever (it did, and it filled the memory).
+    levels: list[float] = []
     level = float(stock.top_z)
-    while level > floor + 1e-6:
-        levels.append(round(max(floor, level - level_step), 6))
-        level = max(floor, level - level_step)
-    levels = tuple(levels)
-    operations: list[Operation] = []
+    while level - level_step > floor + 1e-6:
+        level -= level_step
+        levels.append(round(level, 6))
+    levels = levels[:-1]
+
+    from dataclasses import replace
+
+    from antcam_rc4.toolpath.motion import stacked_moves
+
+    level_sets: list[tuple[float, tuple]] = []
+    entry_decision = None
     previous = float(stock.top_z)
-    # The last level is the floor band: the outside wall there belongs to the through profile, which is
-    # planned after this pass. Cutting it here would duplicate it at a different offset.
-    for level in levels[:-1]:
+    for level in levels:
         depth = previous - level
         previous = level
         if depth <= 1e-6:
             continue
-        for body in analysis.model.bodies:
-            for loop in cross_section(body, level + LEVEL_PROBE_MM):
-                # Do not skip a thin section: at the top of a slanted arm the section *is* a sliver, and
-                # skipping it left a whole 13 mm column of material there.
+        loops = []
+        for body_index, body in enumerate(analysis.model.bodies):
+            for loop_index, loop in enumerate(cross_section(body, level + LEVEL_PROBE_MM)):
                 if loop.is_hole or loop.area_mm2 < 1.0:
                     continue
                 result = finish_contour(
@@ -417,27 +418,125 @@ def _plan_wall_finishing(
                 if not result.allowed:
                     decisions.append(f"wall finishing z={level:.2f}: {result.warnings or result.entry.blocked_reasons}")
                     continue
-                settings = _motion_settings(tool, stock, top_z=level + depth)
-                moves = finishing_moves(result, depth_mm=depth, settings=settings)
-                if not moves:
-                    continue
-                operations.append(
-                    Operation(
-                        kind=PlanKind.FINISHING,
-                        feature_id=f"wall_z{level:.3f}",
-                        tool=tool,
-                        depth_mm=depth,
-                        moves=moves,
-                        notes=(f"wall at z={level:.3f}", "stock allowance 0"),
-                    )
-                )
-    if operations:
-        cut_length = sum(operation.length_mm for operation in operations)
-        decisions.append(
-            f"wall finishing: {len(operations)} waterline passes with {tool_key} at dz={level_step:.2f} mm "
-            f"(cusp {SURFACE_FINISHING_SCALLOP_MM:g} mm), {cut_length:.0f} mm of path, allowance 0"
+                entry_decision = entry_decision or result.entry
+                for position, candidate in enumerate(result.loops):
+                    loops.append(replace(candidate, region_index=body_index * 1000 + loop_index * 10 + position))
+        if loops:
+            level_sets.append((level, tuple(loops)))
+    if not level_sets:
+        return []
+    moves = stacked_moves(tuple(level_sets), entry=entry_decision, settings=_motion_settings(tool, stock))
+    if not moves:
+        return []
+    cut_length = sum(move.length_mm for move in moves if move.is_cutting)
+    decisions.append(
+        f"wall finishing: one group of {len(level_sets)} passes with {tool_key} at dz={level_step:.2f} mm "
+        f"(cusp {SURFACE_FINISHING_SCALLOP_MM:g} mm), {cut_length:.0f} mm of path, allowance 0"
+    )
+    operations = [
+        Operation(
+            kind=PlanKind.FINISHING,
+            feature_id="wall_finishing",
+            tool=tool,
+            depth_mm=float(stock.top_z) - floor,
+            moves=moves,
+            notes=(f"{len(level_sets)} levels", "stock allowance 0", f"dz {level_step:.2f} mm"),
         )
+    ]
+    operations.extend(
+        _plan_base_fillet(
+            analysis,
+            stock=stock,
+            material=material,
+            material_key=material_key,
+            machine_key=machine_key,
+            floor=floor,
+            decisions=decisions,
+        )
+    )
     return operations
+
+
+def _plan_base_fillet(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds,
+    material: MaterialContext,
+    material_key: str,
+    machine_key: str,
+    floor: float,
+    decisions: list[str],
+) -> list[Operation]:
+    """Blend the walls into the floor with the ball, at the floor level.
+
+    The flat mill cannot enter the corner it makes with the floor, so a lip of the roughing allowance stays
+    there (visible as a ridge along the base). The ball does enter it, and its radius *is* the fillet.
+    """
+    from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
+
+    tool_spec = TOOLS[TARGET_SURFACE_TOOL]
+    asset = ToolAsset.from_tool_spec(tool_spec)
+    tool = _tool_choice(tool_spec, MATERIALS[material_key], MACHINES[machine_key], "pocket", asset)
+    level_sets = []
+    entry_decision = None
+    for body_index, body in enumerate(analysis.model.bodies):
+        for loop_index, loop in enumerate(cross_section(body, floor + LEVEL_PROBE_MM)):
+            if loop.is_hole or loop.area_mm2 < 1.0:
+                continue
+            result = finish_contour(
+                asset,
+                material,
+                list(loop.points),
+                settings=FinishingSettings(
+                    depth_mm=max(0.2, ROUGHING_ALLOWANCE_MM),
+                    stepdown_mm=max(0.2, ROUGHING_ALLOWANCE_MM),
+                    stock_allowance_mm=0.0,
+                    available_ramp_length_mm=loop.length_mm,
+                    closed_pocket=False,
+                    feature_kind="fillet",
+                    outside_profile=True,
+                ),
+            )
+            if not result.allowed:
+                decisions.append(f"base fillet: {result.warnings or result.entry.blocked_reasons}")
+                continue
+            entry_decision = entry_decision or result.entry
+            from dataclasses import replace
+
+            level_sets.append(
+                (
+                    floor,
+                    tuple(
+                        replace(candidate, region_index=body_index * 1000 + loop_index * 10 + position)
+                        for position, candidate in enumerate(result.loops)
+                    ),
+                )
+            )
+    if not level_sets:
+        return []
+    from antcam_rc4.toolpath.motion import stacked_moves
+
+    moves = stacked_moves(
+        tuple(level_sets),
+        entry=entry_decision,
+        settings=_motion_settings(tool, stock, top_z=floor + ROUGHING_ALLOWANCE_MM + 0.5),
+    )
+    if not moves:
+        return []
+    decisions.append(
+        f"base fillet: ball {TARGET_SURFACE_TOOL} along the wall base at z={floor:.2f}, "
+        f"{sum(move.length_mm for move in moves if move.is_cutting):.0f} mm"
+    )
+    return [
+        Operation(
+            kind=PlanKind.FINISHING,
+            feature_id="base_fillet",
+            tool=tool,
+            depth_mm=max(0.2, ROUGHING_ALLOWANCE_MM),
+            moves=moves,
+            notes=("ball along the wall base", "removes the roughing lip"),
+        )
+    ]
 
 
 def _plan_surface_finishing(
@@ -572,7 +671,8 @@ def _plan_roughing(
         (stock.max_x, stock.max_y),
         (stock.min_x, stock.max_y),
     ]
-    operations: list[Operation] = []
+    level_sets = []
+    entry_decision = None
     previous = float(stock.top_z)
     floor_level = levels[-1]
     for level in levels:
@@ -621,23 +721,38 @@ def _plan_roughing(
             decisions.append(f"roughing to z={level:.3f}: {result.warnings or result.entry.blocked_reasons}")
             previous = level
             continue
-        settings = _motion_settings(tool, stock, top_z=previous)
         decisions.append(
             f"roughing to z={level:.3f}: {region_mm2:.0f} mm² × {depth:.2f} mm with {tool_key}, "
             f"{len(result.loops)} loops"
         )
-        operations.append(
-            Operation(
-                kind=PlanKind.ROUGHING,
-                feature_id=f"roughing_z{level:.3f}",
-                tool=tool,
-                depth_mm=depth,
-                moves=clearing_moves(result, depth_mm=depth, settings=settings),
-                notes=(f"level z={level:.3f}", f"finishing allowance {ROUGHING_ALLOWANCE_MM:g} mm"),
-            )
-        )
+        level_sets.append((level, result.loops))
+        entry_decision = entry_decision or result.entry
         previous = level
-    return operations
+    if not level_sets:
+        return []
+    # One operation for the whole stage: the levels are the same group of work, and each starts with the
+    # ramp entry instead of a plunge. Separate operations per level only multiplied retracts and tool marks.
+    from antcam_rc4.toolpath.motion import stacked_moves
+
+    settings = _motion_settings(tool, stock)
+    moves = stacked_moves(tuple(level_sets), entry=entry_decision, settings=settings)
+    if not moves:
+        return []
+    total = float(stock.top_z) - floor_level
+    decisions.append(
+        f"roughing: one group of {len(level_sets)} levels (dz={0.5 * tool.diameter_mm:g} mm), "
+        f"{len(moves)} moves, ramp entry"
+    )
+    return [
+        Operation(
+            kind=PlanKind.ROUGHING,
+            feature_id="roughing",
+            tool=tool,
+            depth_mm=total,
+            moves=moves,
+            notes=(f"{len(level_sets)} levels", f"finishing allowance {ROUGHING_ALLOWANCE_MM:g} mm"),
+        )
+    ]
 
 
 def _plan_hole(

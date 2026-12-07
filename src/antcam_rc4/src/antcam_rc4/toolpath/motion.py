@@ -111,33 +111,42 @@ def finishing_moves(result: FinishingResult, *, depth_mm: float, settings: Motio
     )
 
 
-def _loops_to_moves(
-    loops: tuple[ClearingLoop, ...],
+def stacked_moves(
+    level_sets: tuple[tuple[float, tuple[ClearingLoop, ...]], ...],
     *,
     entry,
-    levels: tuple[float, ...],
     settings: MotionSettings,
 ) -> tuple[Move, ...]:
+    """One operation over several levels, each with *its own* loops (finishing and roughing groups).
+
+    Two things differ from a single level: the loops change with the depth (the section of the part does),
+    and the entry is the same ramp or helix as the contour uses, so every level starts cutting on the
+    surface instead of dropping into it. Everything is one sequence: one operation, one tool, one group.
+    """
     moves: list[Move] = []
     clearance_z = settings.clearance_z
-    # The spindle starts above the stock, at the first loop's start.
+    first = level_sets[0][1] if level_sets else ()
     position: tuple[float, float, float] = (
-        (loops[0].start[0], loops[0].start[1], clearance_z) if loops else (0.0, 0.0, clearance_z)
+        (first[0].start[0], first[0].start[1], clearance_z) if first else (0.0, 0.0, clearance_z)
     )
     start_xy = (position[0], position[1])
-    # The tool enters the material from the surface *above the cut*: the stock top for the first pass,
-    # the previous level afterwards. Descending from the clearance plane instead would ask the ramp for
-    # the whole clearance height.
+    # The tool enters the material from the surface *above the cut*: the stock top for the first level,
+    # the previous level afterwards.
     from_z = float(settings.top_z)
-    for level_z in levels:
+    for level_z, loops in level_sets:
+        if not loops:
+            from_z = level_z
+            continue
         ordered = order_loops(list(loops), start_point=start_xy)
-        previous_region = ordered[0].region_index if ordered else 0
+        previous_key = _link_key(ordered[0]) if ordered else None
         for loop_index, loop in enumerate(ordered):
             start = (float(loop.start[0]), float(loop.start[1]))
-            # Linking in the cut is only safe inside one connected region: between two of them there is an
-            # island, and a straight link would cut across it.
-            same_region = loop.region_index == previous_region
-            previous_region = loop.region_index
+            # Linking in the cut is only safe inside one connected region *and* never onto an island loop:
+            # the two loops around an island are separated by the island itself, and a straight link between
+            # them cuts across it (it took the top off the boss).
+            key = _link_key(loop)
+            same_region = key == previous_key
+            previous_key = key
             if loop_index == 0 or not same_region:
                 # Rapid policy between *levels*: straight up, across at the clearance plane, then straight
                 # down to the surface above the cut, and feed the last gap (a rapid that lands on the cut
@@ -156,6 +165,22 @@ def _loops_to_moves(
     if position[2] < clearance_z:
         position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
     return tuple(moves)
+
+
+def _loops_to_moves(
+    loops: tuple[ClearingLoop, ...],
+    *,
+    entry,
+    levels: tuple[float, ...],
+    settings: MotionSettings,
+) -> tuple[Move, ...]:
+    """The same loops at every level (one clearing result, several step-downs)."""
+    return stacked_moves(tuple((level, loops) for level in levels), entry=entry, settings=settings)
+
+
+def _link_key(loop: ClearingLoop) -> tuple[int, str]:
+    """Loops that may be linked in the cut share this key; an island loop never links."""
+    return (loop.region_index, loop.kind)
 
 
 def _rapid(

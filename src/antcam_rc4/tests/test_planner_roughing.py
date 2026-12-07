@@ -45,8 +45,9 @@ def test_the_plan_starts_by_removing_the_stock_above_the_part(job) -> None:
     assert sum(operation.depth_mm for operation in roughing) == pytest.approx(13.0, abs=0.01)
     assert all(operation.tool.diameter_mm == pytest.approx(6.0) for operation in roughing)
     assert all(operation.moves for operation in roughing)
-    # Levels descend: 3 mm steps down to the plate level, which is the last one.
-    assert len(roughing) == 5
+    # One group of levels, not one operation per level: same cutter, same work, ramp entry each time.
+    assert len(roughing) == 1
+    assert "5 levels" in roughing[0].notes
 
 
 def test_after_roughing_the_plate_is_the_surface_the_holes_find(job) -> None:
