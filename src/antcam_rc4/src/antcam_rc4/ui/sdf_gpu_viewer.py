@@ -2033,6 +2033,8 @@ class SdfGpuPanel(QWidget):
         self._position = 0
         self._current_stage = -1
         self._stage_start = 0
+        # What is on stage: every operation of the job, or the blocks of the selected one.
+        self._view_stages: list[_Stage] = []
         self._verdicts: dict[tuple[str, int], str] = {}
         self._Title = ""
         self._resolution = float(resolution_mm)
@@ -2254,10 +2256,16 @@ class SdfGpuPanel(QWidget):
         # The stock is the result of the operations before this one: replay them instead of resetting.
         # Material removed by operation 1 must still be gone when operation 3 is on stage.
         if self._stages:
+            blocks = [stage for stage in self._stages if stage.operation_index == position]
+            if not blocks:  # pragma: no cover - every operation has at least one block
+                return
             self._replay_prefix(position)
-            self._viewer.set_tool(tool, self._stages[position].primitives)
-            self._total = self._stages[position].count
+            self._view_stages = blocks
+            self._viewer.set_tool(tool, blocks[0].primitives)
+            self._total = sum(block.count for block in blocks)
             self._position = 0
+            self._stage_start = 0
+            self._current_stage = 0
             self._slider.blockSignals(True)
             self._slider.setRange(0, self._total)
             self._slider.setValue(0)
@@ -2299,20 +2307,25 @@ class SdfGpuPanel(QWidget):
         if job is None or not self._stages:
             return
         first = self._stages[0]
+        # The stamps of the first block, not re-derived from its moves: the operation may be far too long
+        # for one upload, and `segment_array` would rebuild the whole thing.
         self.load_scene(
             stock=self._stages_stock,
             moves=first.moves,
             tool=first.tool,
             title=f"{job.part} — {job.operations[0].kind.value} Ø{job.operations[0].tool.diameter_mm:g} mm",
+            primitives=first.primitives,
         )
         if stage_index <= 0:
             self._current_stage = -1
             return
-        # Everything before the selected operation is already machined. `set_tool` uploads the stamps
-        # inline, so each stage can be carved straight away: no paint round-trip per operation.
+        # Everything before the selected operation is already machined, block by block: an operation may be
+        # split because one upload cannot carry all its stamps. `set_tool` uploads inline, so each block can
+        # be carved straight away: no paint round-trip.
         self._viewer.carve_to(first.count)
-        for index in range(1, stage_index):
-            stage = self._stages[index]
+        for stage in self._stages[1:]:
+            if stage.operation_index >= stage_index:
+                break
             self._viewer.set_tool(stage.tool, stage.primitives)
             self._viewer.carve_to(stage.count)
         self._current_stage = -1
@@ -2338,7 +2351,8 @@ class SdfGpuPanel(QWidget):
         self._position = 0
         self._current_stage = 0
         self._stage_start = 0
-        self._total = sum(stage.count for stage in self._stages)
+        self._view_stages = list(self._stages)
+        self._total = sum(stage.count for stage in self._view_stages)
         self._per_step = max(1, self._total // max(1, self._steps))
         self._slider.blockSignals(True)
         self._slider.setRange(0, self._total)
@@ -2359,7 +2373,7 @@ class SdfGpuPanel(QWidget):
             self.pause()
             self._load_whole_job()
         while self._position < target:
-            stage = self._stages[self._current_stage]
+            stage = self._view_stages[self._current_stage]
             local = self._position - self._stage_start
             if local >= stage.count:
                 if not self._advance_stage():
@@ -2371,12 +2385,12 @@ class SdfGpuPanel(QWidget):
             self._position += step
 
     def _advance_stage(self) -> bool:
-        """Switch to the next operation of the job; ``False`` when there is none left."""
-        if self._current_stage + 1 >= len(self._stages):
+        """Switch to the next block on stage; ``False`` when there is none left."""
+        if self._current_stage + 1 >= len(self._view_stages):
             return False
-        self._stage_start += self._stages[self._current_stage].count
+        self._stage_start += self._view_stages[self._current_stage].count
         self._current_stage += 1
-        stage = self._stages[self._current_stage]
+        stage = self._view_stages[self._current_stage]
         self._viewer.set_tool(stage.tool, stage.primitives)
         return True
 
@@ -2446,8 +2460,8 @@ class SdfGpuPanel(QWidget):
         return "CPU (fallback)"
 
     def _update_status(self, applied: int) -> None:
-        if self._is_whole_job() and self._job is not None and self._stages:
-            stage = self._stages[min(self._current_stage, len(self._stages) - 1)]
+        if self._is_whole_job() and self._job is not None and self._view_stages:
+            stage = self._view_stages[max(0, min(self._current_stage, len(self._view_stages) - 1))]
             operation = self._job.operations[stage.operation_index]
             name = f" · {operation.kind.value} Ø{operation.tool.diameter_mm:g} mm"
             self._status.setText(

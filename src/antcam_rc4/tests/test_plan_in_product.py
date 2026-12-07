@@ -90,12 +90,13 @@ def test_switching_entity_keeps_the_machined_stock(qt_app, flange_job) -> None:
 
     # Look at the fourth operation: the three before it must be machined first, in order.
     panel.operation_combo.setCurrentIndex(4)
-    expected = [stage.count for stage in panel._stages[:3]]  # noqa: SLF001 - the plan's own stages
+    # Every block of the operations before the chosen one, in plan order.
+    expected = [stage.count for stage in panel._stages if stage.operation_index < 3]  # noqa: SLF001
     carved = [value for kind, value in calls if kind == "carve"]
     assert carved == expected, "the prefix is carved, so the stock keeps what earlier operations removed"
     assert [kind for kind, _ in calls].count("tool") >= 2, "each replayed operation uses its own tool"
     # The slider covers the operation on stage, and the status says the stock is cumulative.
-    assert panel._slider.maximum() == panel._stages[3].count  # noqa: SLF001
+    assert panel._slider.maximum() == panel._total  # noqa: SLF001 - the blocks of the operation on stage
     assert "applicate" in panel.status_text or "stamps" in panel.status_text
 
 
@@ -237,3 +238,19 @@ def test_a_long_operation_is_split_before_it_overflows_the_stamp_texture(qt_app,
     covered = sorted({stage.operation_index for stage in stages})
     assert covered == list(range(len(flange_job.operations)))
     assert sum(stage.count for stage in stages) > 0
+
+
+def test_selecting_one_operation_plays_only_its_blocks(qt_app, flange_job) -> None:
+    """The split must hold for a single operation too: that view re-derives nothing from its moves."""
+    from antcam_rc4.ui.sdf_gpu_viewer import MAX_STAMPS_PER_UPLOAD, SdfGpuPanel
+
+    panel = SdfGpuPanel.from_job(flange_job, resolution_mm=1.0)
+    whole = panel._total  # noqa: SLF001
+    assert whole == sum(stage.count for stage in panel._stages)  # noqa: SLF001
+    for position in range(len(flange_job.operations)):
+        panel.operation_combo.setCurrentIndex(position + 1)  # row 0 is the whole job
+        blocks = [stage for stage in panel._stages if stage.operation_index == position]  # noqa: SLF001
+        assert panel._view_stages == blocks  # noqa: SLF001
+        assert panel._total == sum(block.count for block in blocks)  # noqa: SLF001
+        assert all(block.count <= MAX_STAMPS_PER_UPLOAD for block in blocks)
+    assert whole > panel._total, "the whole job is more than its last operation"
