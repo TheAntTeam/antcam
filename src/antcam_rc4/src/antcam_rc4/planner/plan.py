@@ -314,16 +314,7 @@ def plan_part(
         state.apply(operation.moves, operation.tool.to_profile())
         operations.append(operation)
 
-    operation = _plan_edge_trim(
-        analysis,
-        stock=stock,
-        material_key=material_key,
-        machine_key=machine_key,
-        decisions=decisions,
-    )
-    if operation is not None:
-        state.apply(operation.moves, operation.tool.to_profile())
-        operations.append(operation)
+    decisions.append("edge trim: not planned (it made the flanks worse, see REPORT_FINISHING_DEFECTS)")
 
     contour = _outer_contour(contours, decisions)
     if contour is not None:
@@ -489,17 +480,7 @@ def _plan_wall_finishing(
             notes=(f"{len(level_sets)} levels", "stock allowance 0", f"dz {level_step:.2f} mm"),
         )
     ]
-    operations.extend(
-        _plan_steep_finishing(
-            analysis,
-            stock=stock,
-            material=material,
-            material_key=material_key,
-            machine_key=machine_key,
-            levels=levels,
-            decisions=decisions,
-        )
-    )
+    decisions.append("steep finishing: not planned (it made the flanks worse, see REPORT_FINISHING_DEFECTS)")
     return operations
 
 

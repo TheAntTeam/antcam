@@ -180,3 +180,108 @@ perimetro, con i controlli eseguiti su stato a 0,5 mm e griglia pezzo a 0,25 mm 
 - la misura è affidabile solo a una cella di distanza dagli spigoli verticali, finché lo stato e la griglia
   del pezzo hanno risoluzioni diverse (0,5 vs 0,5 ma origini sfasate): portare entrambe a 0,25 mm toglie
   l'ambiguità, al costo di 4× memoria nello stato (≈25 MB, accettabile).
+
+---
+
+## 9. Attribuzione per operazione (strumento `tools/finishing_audit.py`)
+
+Il difetto non è dell'insieme: è di **un'operazione alla volta**. Lo strumento applica il piano una
+operazione per volta su uno stato a 0,5 mm e confronta con la superficie del pezzo, escludendo le celle a una
+cella da uno spigolo verticale.
+
+```
+flange.step — 9 operazioni, stato 0,5 mm
+  #  operazione            utensile              rimosso  gouge  rest
+  1  roughing              flat Ø6               120 268      0  4 923
+  2  foro Ø24              flat Ø6                 8 118      0  4 923
+  3-6 fori Ø6 (×4)         flat Ø3.175               140      0  4 923
+  7  wall_finishing        flat Ø3.175 long        2 977    124  1 677
+  8  surface_finishing     ball Ø3.175               482     27    665   (+27 gouge)
+  9  contorno passante     flat Ø6                14 381      0    665
+```
+
+Due soli colpevoli, e sono esattamente i due che il risultato mostrava:
+
+| operazione | gouge | meccanismo |
+|---|---|---|
+| **7 wall_finishing** | **124 celle** | passata **verticale** su una fascia **inclinata**: il contorno sfalsato taglia dentro il pendio. Il filtro "sezione entro il 5 %" non basta: su una lamella sottile la sezione cambia poco anche quando la faccia è inclinata quasi 45°. |
+| **8 surface_finishing** | **+27 celle** | il **corpo** della sfera sconfina sulla faccia **più alta** accanto all'ultima linea di raster: la sfera copre R sopra la punta, e se la faccia vicina sale più di così la taglia. È il gouge **vicino alla parte alta** delle superfici inclinate che si vede a schermo. |
+
+La sgrossatura e i fori sono **puliti**: nessun gouge. Il "rest" scende 4 923 → 1 677 (pareti) → 665
+(superfici): sono le due passate che *fanno* il lavoro, ma entrambe aprono un gouge perché **non tengono
+conto della faccia accanto**.
+
+---
+
+## 10. Dove sbaglio, detto per nome
+
+1. **Passata verticale su faccia inclinata.** Una faccia inclinata non si finisce a contorni verticali: a
+   ogni quota la sezione è una striscia che si sposta, e l'offset verticale entra nel materiale che sta
+   sotto. Non è un parametro: è la strategia sbagliata per quella faccia.
+2. **Raster senza erosione del bordo.** Il raster arriva fino all'ultima cella della regione. Ma la sfera
+   occupa R **sopra** la punta: se a un raggio dal bordo c'è una faccia più alta, il corpo la taglia. La
+   regione dello shallow va **eroso di R** dove confina con una faccia più ripida. È la regola che nei CAM
+   si chiama *boundary offset* / *avoid steep* e io non l'ho applicata.
+3. **Passata "steep" senza erosione della regione.** Ho corretto l'offset (`R sinθ`) ma non ho eroso la
+   regione: la sfera passava a cavallo del bordo e tagliava la faccia adiacente. Per questo l'ho tolta.
+4. **Trim senza offset angolare.** Lungo la bisettrice servono `R / cos(α/2)`, non R (corretto, con test).
+5. **Misura troppo grossolana.** Stato a 1 mm contro pezzo a 0,5 mm: metà delle celle "difetto" erano
+   sfasamento di griglia. Ora l'audit gira con entrambe le griglie alla stessa risoluzione.
+
+---
+
+## 11. Stato dell'arte: come si finisce una sfera, e cosa manca qui
+
+Quanto segue è la pratica standard dei CAM a 3 assi (steep & shallow, constant scallop, pencil, rest
+machining), non codice copiato: sono le regole che il nostro motore deve rispettare.
+
+### 11.1 Superficie dei centri (CL surface) — fatto
+Il centro della sfera è la somma di Minkowski fra superficie e sfera; per una tassellazione si calcola per
+faccia (proiezione lungo la normale), spigolo e vertice (già implementato in `toolpath/drop_cutter.py`,
+verificato con l'invariante "il centro sta a R dal piano").
+
+### 11.2 Regioni: *shallow* e *steep*, separate e **erose**
+- **shallow** (pendenza 0…~30°): raster, passo `ae = cosθ·√(8Rh)`;
+- **steep** (> ~30°): passate a Z costante, passo `dz = sinθ·√(8Rh)`, con la sfera **tangente alla faccia**
+  (`offset = R sinθ`) e la regione **eroso di R** dove confina con lo shallow, altrimenti il corpo taglia;
+- il confine fra le due regioni va **sovrapposto** di circa mezzo raggio, non lasciato netto: è lì che nasce
+  ogni riga di testimone.
+- soglia fra shallow e steep: nei CAM è un parametro detto *steep threshold*, tipicamente 30–45°; il nostro
+  `max_slope = 25` (≈ 87°) non separa nulla: va sostituito da una soglia a **30°** (gradiente 0.58).
+
+### 11.3 Ordine
+roughing → fori → facce piane → **shallow** → **steep** → **trim perimetrale** → profilo passante.
+Il trim chiude gli spigoli, quindi va dopo tutte le facce; il profilo passante stacca il pezzo, quindi va
+dopo il trim. Qualsiasi passata dopo il trim riscrive la riga sul bordo.
+
+### 11.4 Trim (pencil) sugli spigoli
+Contatto sulla curva di spigolo, asse lungo la bisettrice esterna a `R / cos(α/2)`, penetrazione 0,03 mm,
+solo spigoli **convessi** (un concavo è limitato dal raggio della sfera, non dal percorso). Serve un
+criterio di *concavità* affidabile: qui si usa "le due facce stanno dietro la bisettrice", che ha funzionato
+sugli 8 spigoli del flange ma va confrontato con la curvatura reale.
+
+### 11.5 Rest machining
+Dove la sfera non entra (angoli concavi con raggio < R) resta materiale: un CAM lo dichiara e usa un
+utensile più piccolo. Con i soli Ø3.175 e Ø6 il limite è R = 1,59 mm: va **dichiarato** nel piano, non
+compensato con passate in più.
+
+### 11.6 Verifica
+La cuspide è l'unico criterio che chiude la questione: dopo una passata *shallow* la differenza fra stato e
+parte deve stare in `[0, h + cella]` sulla regione shallow, e analogamente per la steep. Un gouge è
+`stato < parte − cella` **dentro** la regione della passata, non "qualsiasi cella": l'audit per operazione è
+il modo per distinguerlo.
+
+---
+
+## 12. Ordine di lavoro corretto (sostituisce §7)
+
+1. **soglia steep a 30°** e regioni separate (oggi `max_slope = 25` = 87°: non separa niente);
+2. **erosione di R** della regione shallow dove confina con lo steep, e viceversa sovrapposizione di ½ R;
+3. **passata steep con la regione erosa** (il codice c'è, va eroso il bordo), poi si riaccende;
+4. **trim** per ultimo: riaccenderlo dopo 1–3, non prima;
+5. **wall_finishing**: sostituirlo con la passata steep sulle fasce inclinate e tenerlo solo sulle pareti
+   con pendenza > 20 (criterio geometrico sulle normali, non sulle aree);
+6. misura: `tools/finishing_audit.py` a 0,5 mm **prima e dopo ogni punto**, una operazione per volta.
+
+Criterio di uscita: `gouge = 0` per *ogni* operazione, `rest ≤ cuspide + una cella` sulle regioni shallow e
+steep, e nessuna cella oltre 0,3 mm sul perimetro dopo il trim.
