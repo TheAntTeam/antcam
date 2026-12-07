@@ -18,6 +18,7 @@ from antcam_rc4.geometry.step import PartBody, PartModel
 
 __all__ = [
     "HeightGrid",
+    "erode_region",
     "coverage_mask",
     "height_grid",
     "part_heights",
@@ -165,6 +166,37 @@ def height_grid(
 def part_heights(model: PartModel, *, resolution_mm: float, margin_mm: float = 0.0) -> HeightGrid:
     """The whole model's surface: every body rasterised, the highest one wins."""
     return height_grid(model, resolution_mm=resolution_mm, margin_mm=margin_mm)
+
+
+def erode_region(mask: np.ndarray, cells: int) -> np.ndarray:
+    """Shrink a region by ``cells`` in every direction (disk, not square).
+
+    A ball of radius R covers R around its axis: the last *path* cell of a region still cuts R outside it.
+    Keeping the path R inside — eroding the region by R — is what makes a pass "confined" instead of
+    "confined plus a radius". The band left over belongs to the trim.
+    """
+    if cells < 1:
+        return mask.copy()
+    grown = mask.copy()
+    size = 2 * cells + 1
+    offsets = []
+    for step_v in range(-cells, cells + 1):
+        for step_u in range(-cells, cells + 1):
+            if step_u * step_u + step_v * step_v <= cells * cells:
+                offsets.append((step_u, step_v))
+    del size
+    # A cell survives only if the whole disk around it belongs to the region.
+    kept = mask.copy()
+    for step_u, step_v in offsets:
+        shifted = np.zeros_like(mask)
+        source_rows = slice(max(0, -step_v), mask.shape[0] - max(0, step_v))
+        target_rows = slice(max(0, step_v), mask.shape[0] - max(0, -step_v))
+        source_cols = slice(max(0, -step_u), mask.shape[1] - max(0, step_u))
+        target_cols = slice(max(0, step_u), mask.shape[1] - max(0, -step_u))
+        shifted[target_rows, target_cols] = mask[source_rows, source_cols]
+        kept &= shifted
+    del grown
+    return kept
 
 
 def _triangle_angle_deg(normal: np.ndarray) -> float:

@@ -312,3 +312,21 @@ la punta esatta si infila *fra* le due facce per costruzione. La regione va quin
 fascia lungo le creste (un raggio), e quella fascia — come il bordo delle regioni — è materia della
 **rifilatura (trim)**, non del raster: è esattamente la ragione per cui il trim esiste e per cui va
 riaccodato **dopo** che il raster è confinato.
+
+### 13.1 Confinamento vero: regione erosa di un raggio
+
+Togliere l'over-run non bastava: la sfera ha raggio 1,59 mm, e finché il suo **asse** arriva sul bordo della
+faccia il **corpo** la supera di un raggio. La regola è quindi *erodere la regione di R* (`erode_region`),
+non solo togliere l'over-run: il percorso si ferma un raggio **dentro** la faccia.
+
+| | con over-run | over-run 0 | **over-run 0 + erosione R** |
+|---|---|---|---|
+| percorso | 10 092 mosse · 5 384 mm | 9 660 · 5 249 | **5 408 mosse · 2 959 mm** (−44 %) |
+| gouge introdotto | +12 celle | +12 | **0 celle** |
+| rest dopo la passata | 656 | 675 | 1 088 |
+
+La fascia di un raggio che resta è **per progetto** materia della rifilatura: la sfera non può finire più
+vicino al bordo senza lavorare la faccia accanto, che è esattamente ciò che l'utente vedeva.
+
+Gouge residuo del piano: **124 celle, tutte della passata di parete** (op 7), che lavora fasce inclinate con
+una passata verticale (§12 punto 5: criterio sulle normali).

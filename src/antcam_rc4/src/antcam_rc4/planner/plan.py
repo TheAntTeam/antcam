@@ -38,6 +38,7 @@ from antcam_rc4.calculators.presets import MACHINES, MATERIALS, OPERATIONS, TOOL
 from antcam_rc4.features.models import FeatureKind, MachiningFeature
 from antcam_rc4.geometry.part_height import (
     coverage_mask,
+    erode_region,
     part_heights,
     slanted_triangles,
     under_overhang,
@@ -687,10 +688,14 @@ def _plan_surface_finishing(
     region = coverage_mask(slanted, grid.x, grid.y)
     # Erode where a higher face stands within the ball radius: there the body would cut that face (the gouge
     # at the top of the slants). The band it leaves is the trim's job, not the raster's.
+    radius_mm = 0.5 * float(tool_spec.diameter_mm)
+    # Confine the *path* (not just the region): a ball covers its radius around the axis, so the path must
+    # stop one radius inside the face. The band left is the trim's, by design.
+    region = erode_region(region, max(1, math.ceil(radius_mm / SURFACE_FINISHING_RESOLUTION_MM)))
     region &= ~under_overhang(
         exact_tips,
         grid.heights,
-        0.5 * float(tool_spec.diameter_mm),
+        radius_mm,
         SURFACE_FINISHING_RESOLUTION_MM,
         cusp_mm=SURFACE_FINISHING_SCALLOP_MM,
     )
@@ -702,6 +707,9 @@ def _plan_surface_finishing(
             cut_feed_mm_min=tool.feed_mm_min,
             plunge_feed_mm_min=tool.plunge_feed_mm_min,
             clearance_mm=2.0,
+            # No over-run: the pass must stay *inside* the slanted face. Running past its boundary is the
+            # adjacent face and the edge it shares with it — the band a radius wide that the trim closes.
+            overrun_mm=0.0,
         ),
         clearance_z=float(stock.top_z) + 2.0,
         material_heights=state.heights_on(grid.x, grid.y),
