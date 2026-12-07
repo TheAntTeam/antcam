@@ -258,10 +258,26 @@ def plan_part(
                 state=state,
                 decisions=decisions,
             )
+        elif feature.kind is FeatureKind.BOSS:
+            operation = _plan_boss(
+                feature,
+                stock=stock,
+                tool=tool,
+                tool_asset=tool_asset,
+                material=material_context,
+                decisions=decisions,
+            )
         elif feature.kind is FeatureKind.POCKET:
             operation = _plan_pocket(
                 feature, stock=stock, tool=tool, tool_asset=tool_asset, material=material_context, decisions=decisions
             )
+        elif feature.kind is FeatureKind.FACE_PLANAR:
+            level = float(feature.bbox_max[2])
+            decisions.append(
+                f"face_planar {feature.id}: horizontal at z={level:.2f}, machined by the level passes "
+                f"of roughing and wall finishing"
+            )
+            continue
         else:
             decisions.append(f"{feature.kind.value} {feature.id}: no strategy in planner v0, skipped")
             continue
@@ -382,7 +398,9 @@ def _plan_wall_finishing(
     while level - level_step > floor + 1e-6:
         level -= level_step
         levels.append(round(level, 6))
-    levels = levels[:-1]
+    # Include the floor band: the wall must be cut down to the floor, or a lip of the roughing allowance
+    # stays along every base and only a ball could pretend to clean it (and it would round a sharp corner).
+    levels = levels
 
     from dataclasses import replace
 
@@ -443,100 +461,7 @@ def _plan_wall_finishing(
             notes=(f"{len(level_sets)} levels", "stock allowance 0", f"dz {level_step:.2f} mm"),
         )
     ]
-    operations.extend(
-        _plan_base_fillet(
-            analysis,
-            stock=stock,
-            material=material,
-            material_key=material_key,
-            machine_key=machine_key,
-            floor=floor,
-            decisions=decisions,
-        )
-    )
     return operations
-
-
-def _plan_base_fillet(
-    analysis: PartAnalysis,
-    *,
-    stock: StockBounds,
-    material: MaterialContext,
-    material_key: str,
-    machine_key: str,
-    floor: float,
-    decisions: list[str],
-) -> list[Operation]:
-    """Blend the walls into the floor with the ball, at the floor level.
-
-    The flat mill cannot enter the corner it makes with the floor, so a lip of the roughing allowance stays
-    there (visible as a ridge along the base). The ball does enter it, and its radius *is* the fillet.
-    """
-    from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
-
-    tool_spec = TOOLS[TARGET_SURFACE_TOOL]
-    asset = ToolAsset.from_tool_spec(tool_spec)
-    tool = _tool_choice(tool_spec, MATERIALS[material_key], MACHINES[machine_key], "pocket", asset)
-    level_sets = []
-    entry_decision = None
-    for body_index, body in enumerate(analysis.model.bodies):
-        for loop_index, loop in enumerate(cross_section(body, floor + LEVEL_PROBE_MM)):
-            if loop.is_hole or loop.area_mm2 < 1.0:
-                continue
-            result = finish_contour(
-                asset,
-                material,
-                list(loop.points),
-                settings=FinishingSettings(
-                    depth_mm=max(0.2, ROUGHING_ALLOWANCE_MM),
-                    stepdown_mm=max(0.2, ROUGHING_ALLOWANCE_MM),
-                    stock_allowance_mm=0.0,
-                    available_ramp_length_mm=loop.length_mm,
-                    closed_pocket=False,
-                    feature_kind="fillet",
-                    outside_profile=True,
-                ),
-            )
-            if not result.allowed:
-                decisions.append(f"base fillet: {result.warnings or result.entry.blocked_reasons}")
-                continue
-            entry_decision = entry_decision or result.entry
-            from dataclasses import replace
-
-            level_sets.append(
-                (
-                    floor,
-                    tuple(
-                        replace(candidate, region_index=body_index * 1000 + loop_index * 10 + position)
-                        for position, candidate in enumerate(result.loops)
-                    ),
-                )
-            )
-    if not level_sets:
-        return []
-    from antcam_rc4.toolpath.motion import stacked_moves
-
-    moves = stacked_moves(
-        tuple(level_sets),
-        entry=entry_decision,
-        settings=_motion_settings(tool, stock, top_z=floor + ROUGHING_ALLOWANCE_MM + 0.5),
-    )
-    if not moves:
-        return []
-    decisions.append(
-        f"base fillet: ball {TARGET_SURFACE_TOOL} along the wall base at z={floor:.2f}, "
-        f"{sum(move.length_mm for move in moves if move.is_cutting):.0f} mm"
-    )
-    return [
-        Operation(
-            kind=PlanKind.FINISHING,
-            feature_id="base_fillet",
-            tool=tool,
-            depth_mm=max(0.2, ROUGHING_ALLOWANCE_MM),
-            moves=moves,
-            notes=("ball along the wall base", "removes the roughing lip"),
-        )
-    ]
 
 
 def _plan_surface_finishing(
@@ -858,6 +783,67 @@ def _plan_hole(
         depth_mm=depth,
         moves=clearing_moves(result, depth_mm=depth, settings=settings),
         notes=notes,
+    )
+
+
+def _plan_boss(
+    feature: MachiningFeature,
+    *,
+    stock: StockBounds,
+    tool: ToolChoice,
+    tool_asset: ToolAsset,
+    material: MaterialContext,
+    decisions: list[str],
+) -> Operation | None:
+    """A boss: its wall belongs to the wall finishing, its top needs facing when it is not the stock top.
+
+    The wall is the one thing a boss does not need a strategy of its own for — the level passes already
+    run around every section, and the boss's section *is* a section. What can be missing is the top: a boss
+    shorter than the stock keeps a cap of material that no level pass reaches, and that is a facing region
+    of exactly the boss footprint.
+    """
+    top_z = float(feature.bbox_max[2])
+    diameter = float(feature.bbox_max[0] - feature.bbox_min[0])
+    if top_z >= float(stock.top_z) - 1e-6:
+        decisions.append(
+            f"boss {feature.id}: Ø{diameter:.2f} top at the stock top (z={top_z:.2f}), nothing to face; "
+            f"its wall is covered by the wall finishing"
+        )
+        return None
+    depth = float(stock.top_z) - top_z
+    if depth <= 1e-6:
+        return None
+    centre = (
+        (feature.bbox_min[0] + feature.bbox_max[0]) * 0.5,
+        (feature.bbox_min[1] + feature.bbox_max[1]) * 0.5,
+    )
+    radius = 0.5 * max(diameter, feature.bbox_max[1] - feature.bbox_min[1])
+    polygon = _circle(centre[0], centre[1], radius)
+    result = clear_area(
+        tool_asset,
+        material,
+        polygon,
+        settings=ClearingSettings(
+            depth_mm=depth,
+            stepdown_mm=0.5 * tool.diameter_mm,
+            stepover_mm=0.4 * tool.diameter_mm,
+            stock_allowance_mm=ROUGHING_ALLOWANCE_MM,
+            available_ramp_length_mm=_perimeter_mm(polygon),
+            closed_pocket=True,
+            feature_kind="boss_top",
+        ),
+    )
+    if not result.allowed:
+        decisions.append(f"boss {feature.id}: {result.warnings or result.entry.blocked_reasons}")
+        return None
+    decisions.append(f"boss {feature.id}: Ø{diameter:.2f} top at z={top_z:.2f}, facing {depth:.2f} mm off the stock")
+    return Operation(
+        kind=PlanKind.POCKET,
+        feature_id=f"boss_top_{feature.id}",
+        tool=tool,
+        depth_mm=depth,
+        moves=clearing_moves(result, depth_mm=depth, settings=_motion_settings(tool, stock)),
+        notes=(f"boss top at z={top_z:.2f}",),
     )
 
 

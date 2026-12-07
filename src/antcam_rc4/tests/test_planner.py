@@ -42,8 +42,11 @@ def test_skipped_features_are_recorded_with_the_reason(flange) -> None:
     assert "with flat_6mm_2f" in log, "the Ø24 through hole gets the 6 mm cutter"
     assert "with flat_3_175_2f" in log, "the Ø6 plate holes get the 3.175 mm cutter"
     assert "inner contours, not planned in v0" in log
-    assert "face_planar" in log and "no strategy" in log
+    # The horizontal faces and the boss are not "skipped": they are covered by the level passes.
+    assert "face_planar" in log and "machined by the level passes" in log
+    assert "boss" in log and "wall is covered by the wall finishing" in log
     assert "duplicate of a contour already planned" in log
+    assert "no strategy in planner v0" not in log, "every feature now has an answer"
 
 
 def test_moves_stay_inside_the_stock(flange) -> None:

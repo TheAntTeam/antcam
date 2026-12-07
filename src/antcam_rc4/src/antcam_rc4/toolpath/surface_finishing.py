@@ -48,6 +48,12 @@ class SurfaceFinishingSettings:
     """Above this gradient a face is a wall, not a slope: a ball would only rub it, the flat mill cuts it."""
     sample_mm: float | None = None
     """Sampling along a scan line; one grid cell when not given."""
+    overrun_mm: float | None = None
+    """How far a scan line runs past the region. Without it the ends are left uncut: the ball covers a
+    radius ahead of its centre, never behind it. Defaults to the tool radius."""
+    constant_scallop: bool = True
+    """Scale the step by the local cosine of the slope: a constant *horizontal* step keeps a constant
+    cusp only on a flat face, on a slope the step along the surface is larger by 1/cos(theta)."""
     cross_pass: bool = True
     """Raster twice, along X and along Y. A single direction leaves directional scallops, and the second
     pass at the same stepover halves the cusp where the slope runs across it."""
@@ -138,10 +144,12 @@ def _raster_pass(
     moves: list[Move],
     position,
     *,
+    tool_radius_mm: float,
     xs: np.ndarray,
     ys: np.ndarray,
     centre: np.ndarray,
     mask: np.ndarray,
+    gradient: np.ndarray,
     material_heights: np.ndarray | None,
     step_cells: int,
     sample_cells: int,
@@ -152,13 +160,25 @@ def _raster_pass(
     """One raster direction (along X or along Y), zig-zag; returns the position it ends at."""
     # Along X the lines are the grid rows, along Y they are the columns.
     lines = ys.size if along_x else xs.size
-    for index, line in enumerate(range(0, lines, step_cells)):
+    overrun = settings.overrun_mm if settings.overrun_mm is not None else tool_radius_mm
+    overrun_cells = max(0, int(round(overrun / float(xs[1] - xs[0]))) if xs.size > 1 else 0)
+    line = 0
+    index = 0
+    while line < lines:
         strip = mask[line, :] if along_x else mask[:, line]
         runs = _runs(strip)
         if not runs:
+            # Step forward even on an empty line, or the cursor never advances (it did, forever).
+            line += step_cells
+            index += 1
             continue
         zigzag = 1 if index % 2 == 0 else -1
         for start, stop in runs:
+            # Over-run: the ball reaches a radius ahead of its centre, so the line must start before the
+            # region and end after it, or its two ends stay a radius uncut (the ridge at the start of a
+            # slanted face).
+            start = max(0, start - overrun_cells)
+            stop = min(strip.size, stop + overrun_cells)
             cells = list(range(start, stop, sample_cells))
             if cells[-1] != stop - 1:
                 cells.append(stop - 1)
@@ -182,6 +202,16 @@ def _raster_pass(
                 target = (float(xs[column]), float(ys[row]), float(centre[row, column]))
                 position = _cut(moves, position, target, settings)
             position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
+        # Advance to the next scan line: a constant cusp on a slope needs a shorter horizontal step,
+        # because the distance *along the surface* is 1 / cos(theta) of it.
+        step = step_cells
+        if settings.constant_scallop:
+            strip_slope = gradient[line, :] if along_x else gradient[:, line]
+            mean_slope = float(np.nanmean(strip_slope)) if np.isfinite(strip_slope).any() else 0.0
+            cos_theta = 1.0 / math.sqrt(1.0 + mean_slope * mean_slope)
+            step = max(1, int(round(step_cells * cos_theta)))
+        line += step
+        index += 1
     return position
 
 
@@ -227,10 +257,12 @@ def finish_surface(
         position = _raster_pass(
             moves,
             position,
+            tool_radius_mm=tool_radius_mm,
             xs=grid.x,
             ys=grid.y,
             centre=centre,
             mask=mask,
+            gradient=gradient,
             material_heights=material_heights,
             step_cells=step_cells,
             sample_cells=sample_cells,
