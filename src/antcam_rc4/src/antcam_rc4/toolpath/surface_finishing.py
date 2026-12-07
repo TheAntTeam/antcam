@@ -136,6 +136,24 @@ def _finite_or(
     return None
 
 
+def _allowed_overrun(profile: np.ndarray, index: int, direction: int, limit: int, tolerance: float) -> int:
+    """How many cells a line may run past ``index`` without leaving the surface it is finishing.
+
+    Over-running is only safe while the part continues at the same height: at a wall the ball's body would
+    cut into the wall a radius above the floor (that is what left the beaded ridge along every wall base).
+    """
+    count = 0
+    edge = float(profile[index])
+    cell = index + direction
+    while 0 <= cell < profile.size and count < limit:
+        value = float(profile[cell])
+        if not np.isfinite(value) or abs(value - edge) > tolerance:
+            break
+        count += 1
+        cell += direction
+    return count
+
+
 def _runs(mask_row: np.ndarray) -> list[tuple[int, int]]:
     """Contiguous runs of ``True`` as ``(start, stop)`` pairs (stop exclusive)."""
     if not mask_row.any():
@@ -168,6 +186,7 @@ def _raster_pass(
     ys: np.ndarray,
     centre: np.ndarray,
     mask: np.ndarray,
+    heights: np.ndarray,
     gradient: np.ndarray,
     material_heights: np.ndarray | None,
     step_cells: int,
@@ -198,8 +217,12 @@ def _raster_pass(
             # tool centre is undefined and a -inf would plunge to the floor. The ends therefore copy the
             # height of the nearest cell that does have a surface.
             inner_first, inner_last = start, stop - 1
-            start = max(0, start - overrun_cells)
-            stop = min(strip.size, stop + overrun_cells)
+            profile = heights[line, :] if along_x else heights[:, line]
+            tolerance = 0.5 * tool_radius_mm
+            lead = _allowed_overrun(profile, inner_first, -1, overrun_cells, tolerance)
+            trail = _allowed_overrun(profile, inner_last, +1, overrun_cells, tolerance)
+            start = max(0, inner_first - lead)
+            stop = min(strip.size, inner_last + 1 + trail)
             cells = list(range(start, stop, sample_cells))
             if cells[-1] != stop - 1:
                 cells.append(stop - 1)
@@ -309,6 +332,7 @@ def finish_surface(
             ys=grid.y,
             centre=centre,
             mask=mask,
+            heights=heights,
             gradient=gradient,
             material_heights=material_heights,
             step_cells=step_cells,

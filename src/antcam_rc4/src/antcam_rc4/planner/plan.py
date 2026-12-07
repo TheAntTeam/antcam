@@ -190,6 +190,10 @@ SURFACE_FINISHING_SCALLOP_MM = 0.02
 #: 266 x 130 field (34 k columns) fast to rasterise and to drop-cut.
 SURFACE_FINISHING_RESOLUTION_MM = 0.5
 
+#: Flat cutter for the walls: narrow enough to enter the internal corners and to reach the base without
+#: leaving a radius, and long enough to reach the floor of the stock.
+WALL_FINISHING_TOOL = "flat_3_175_2f_long"
+
 #: How far above the surface a drill stops its rapid. Same idea as the motion layer's safe gap: the last
 #: half millimetre is a feed, so the rapid never touches the material at speed.
 DRILL_SAFE_GAP_MM = 0.5
@@ -364,13 +368,16 @@ def _plan_wall_finishing(
     """
     from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
 
-    tool_key, tool, tool_asset, reaches = _tool_for_depth(
-        float(stock.top_z - stock.bottom_z), material_key=material_key, machine_key=machine_key
-    )
-    if not reaches:
-        decisions.append("wall finishing: no cutter reaches the stock, skipped")
+    # The small cutter for the walls: the cusp spacing is 0.6 mm, so the wall pass is a light load, and a
+    # Ø3.175 reaches the internal corners and the base without the risk a Ø6 has there.
+    wall_spec = TOOLS[WALL_FINISHING_TOOL]
+    if wall_spec.stickout_mm is None or wall_spec.stickout_mm < stock.top_z - stock.bottom_z:
+        decisions.append(f"wall finishing: {WALL_FINISHING_TOOL} does not reach the stock, skipped")
         return []
-    tool_spec = TOOLS[tool_key]
+    tool_key = WALL_FINISHING_TOOL
+    tool_asset = ToolAsset.from_tool_spec(wall_spec)
+    tool = _tool_choice(wall_spec, MATERIALS[material_key], MACHINES[machine_key], "pocket", tool_asset)
+    tool_spec = wall_spec
     stepover = scallop_stepover_mm(0.5 * float(tool_spec.diameter_mm), SURFACE_FINISHING_SCALLOP_MM)
     # On a wall at angle theta a Z step dz leaves a lateral step dz / sin(theta): dz = sin(theta) * stepover
     # matches the raster cusp, instead of the roughing's 3 mm which left exactly that much material.
