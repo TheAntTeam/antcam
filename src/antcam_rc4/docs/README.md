@@ -20,6 +20,7 @@ Stato dei moduli: **[STATUS.md](STATUS.md)**.
 | [PLAN_RC4_STABILIZATION.md](PLAN_RC4_STABILIZATION.md) | **piano corrente**: stabilizzazione fasi 1–5 |
 | [PLAN_STOCK_AWARE_PLANNER.md](PLAN_STOCK_AWARE_PLANNER.md) | **fase 6**: planner consapevole dello stock — sezione 2D, `MaterialState`, sgrossatura, fori dallo stato, ordinamento a punteggio (M1–M6) |
 | [STATUS.md](STATUS.md) | maturità dei moduli, qualità, avanzamento piano |
+| [REPORT_FINISHING_DEFECTS.md](REPORT_FINISHING_DEFECTS.md) | **analisi dei difetti di finitura**: registro cause/misure, matematica del ball-end (cuspide, pendenza, drop-cutter esatto, trim), strategie e proposta in 5 passi |
 | `../kernel/PROVENANCE.md` | origine e regole di modifica del kernel |
 
 ## Piani di fase
