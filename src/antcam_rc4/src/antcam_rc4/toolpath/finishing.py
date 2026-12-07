@@ -33,6 +33,9 @@ class FinishingSettings:
     depth_mm: float
     stepdown_mm: float
     stock_allowance_mm: float = 0.0
+    offset_mm: float | None = None
+    """Offset of the loop from the surface, when it is not simply the tool radius. A ball finishing a steep
+    face touches it with the *side* of the sphere: the tool axis sits ``R sin(theta)`` from the contact."""
     stepover_mm: float | None = None
     scallop_mm: float | None = None
     available_ramp_length_mm: float | None = None
@@ -150,7 +153,7 @@ def finish_contour(
         outer_poly = outer_poly.buffer(0)
         warnings.append("outer region was invalid and has been repaired with buffer(0)")
 
-    offset_mm = tool.radius_mm + settings.stock_allowance_mm
+    offset_mm = settings.offset_mm if settings.offset_mm is not None else tool.radius_mm + settings.stock_allowance_mm
     if settings.outside_profile:
         # The tool's centre must stay one radius *outside* the silhouette: buffering outward, not inward.
         finish_region = outer_poly.buffer(offset_mm, quad_segs=settings.quad_segs, join_style=2)

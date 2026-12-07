@@ -139,15 +139,18 @@ def build_toolpath_lines(
     *,
     active: frozenset[int] | None = None,
     show_dimmed: bool = True,
+    hidden: frozenset[int] = frozenset(),
 ) -> np.ndarray:
     """The path as viewer vertices.
 
     ``active`` is the set of operations on stage: they keep their colour and their links, the others fade
-    and lose theirs. ``None`` means everything is on stage. This is all that changes when the user clicks an
-    operation, which is why a click costs a redraw and not a plan.
+    and lose theirs. ``None`` means everything is on stage. ``hidden`` are the operations the user switched
+    off in the tree: they are not drawn at all, which is how a busy job becomes readable.
     """
     blocks: list[np.ndarray] = []
     for index, operation in enumerate(job.operations):
+        if index in hidden:
+            continue
         color = COLORS.get(operation.kind, FALLBACK_COLOR)
         on_stage = active is None or index in active
         if not on_stage:
@@ -226,6 +229,8 @@ class ToolpathPanel(QWidget):
         self._job: Job | None = None
         self._selected: int | None = None
         self._active: frozenset[int] | None = None
+        self._hidden: frozenset[int] = frozenset()
+        self._rebuilding = False
         self._groups: tuple[OperationGroup, ...] = ()
 
         # ---------------------------------------------------------------- re-plan and its switch
@@ -250,6 +255,9 @@ class ToolpathPanel(QWidget):
             self._grouping.addItem(f"Raggruppa per {label.lower()}", _key)
         self._grouping.setCurrentIndex(0)
         self._grouping.currentIndexChanged.connect(lambda _index: self._rebuild_tree())
+        self._show_all = QPushButton("Mostra tutti", self)
+        self._show_all.setToolTip("Riaccende tutti i percorsi spenti dall'albero")
+        self._show_all.clicked.connect(self.show_all_operations)
 
         self._tree = QTreeWidget(self)
         self._tree.setColumnCount(3)
@@ -261,6 +269,7 @@ class ToolpathPanel(QWidget):
         self._tree.setColumnWidth(1, 56)
         self._tree.setColumnWidth(2, 52)
         self._tree.itemSelectionChanged.connect(self._on_selection)
+        self._tree.itemChanged.connect(self._on_item_changed)
 
         self._details = QLabel(self)
         self._details.setWordWrap(True)
@@ -288,7 +297,10 @@ class ToolpathPanel(QWidget):
         info_layout.addWidget(self._auto_box)
         info_layout.addWidget(self._on_top_box)
         info_layout.addWidget(self._summary)
-        info_layout.addWidget(self._grouping)
+        grouping_row = QHBoxLayout()
+        grouping_row.addWidget(self._grouping, 1)
+        grouping_row.addWidget(self._show_all)
+        info_layout.addLayout(grouping_row)
         info_layout.addWidget(self._tree, 1)
         info_layout.addWidget(self._details)
         info_layout.addWidget(QLabel("Decisioni del piano", info))
@@ -377,6 +389,7 @@ class ToolpathPanel(QWidget):
     def _rebuild_tree(self) -> None:
         """Rebuild the operation tree, keeping the selection when the operation still exists."""
         keep = self._selected
+        self._rebuilding = True
         self._tree.blockSignals(True)
         self._tree.clear()
         job = self._job
@@ -393,6 +406,9 @@ class ToolpathPanel(QWidget):
                 parent.setText(1, str(sum(len(job.operations[i].moves) for i in group.indices)))
                 parent.setText(2, _format_length(sum(job.operations[i].length_mm for i in group.indices)))
                 parent.setData(0, Qt.ItemDataRole.UserRole, list(group.indices))
+                parent.setFlags(parent.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                shown = any(index not in self._hidden for index in group.indices)
+                parent.setCheckState(0, Qt.CheckState.Checked if shown else Qt.CheckState.Unchecked)
                 _tint(parent, group.color, bold=True)
             for index in group.indices:
                 operation = job.operations[index]
@@ -401,12 +417,61 @@ class ToolpathPanel(QWidget):
                 item.setText(1, str(len(operation.moves)))
                 item.setText(2, _format_length(operation.length_mm))
                 item.setData(0, Qt.ItemDataRole.UserRole, [index])
+                item.setFlags(item.flags() | Qt.ItemFlag.ItemIsUserCheckable)
+                item.setCheckState(0, Qt.CheckState.Unchecked if index in self._hidden else Qt.CheckState.Checked)
                 _tint(item, COLORS.get(operation.kind, FALLBACK_COLOR))
         if grouped:
             self._tree.expandAll()
         self._tree.blockSignals(False)
+        self._rebuilding = False
         if keep is not None and keep < len(job.operations):
             self._select_operation(keep, emit=False)
+
+    def _on_item_changed(self, item: QTreeWidgetItem, column: int) -> None:
+        """The checkbox is the visibility switch; a group switches all its operations at once."""
+        if self._rebuilding or column != 0 or self._job is None:
+            return
+        indices = item.data(0, Qt.ItemDataRole.UserRole) or []
+        shown = item.checkState(0) == Qt.CheckState.Checked
+        hidden = set(self._hidden)
+        for index in indices:
+            if shown:
+                hidden.discard(int(index))
+            else:
+                hidden.add(int(index))
+        if hidden == self._hidden:
+            return
+        self._hidden = frozenset(hidden)
+        self._rebuilding = True
+        self._tree.blockSignals(True)
+        self._refresh_check_states()
+        self._tree.blockSignals(False)
+        self._rebuilding = False
+        self._refresh_overlay()
+
+    def _refresh_check_states(self) -> None:
+        for item in _walk(self._tree):
+            indices = item.data(0, Qt.ItemDataRole.UserRole) or []
+            if not indices:
+                continue
+            shown = any(int(index) not in self._hidden for index in indices)
+            item.setCheckState(0, Qt.CheckState.Checked if shown else Qt.CheckState.Unchecked)
+
+    def show_all_operations(self) -> None:
+        """Switch every operation back on: one click after a session of hiding."""
+        if not self._hidden:
+            return
+        self._hidden = frozenset()
+        self._rebuilding = True
+        self._tree.blockSignals(True)
+        self._refresh_check_states()
+        self._tree.blockSignals(False)
+        self._rebuilding = False
+        self._refresh_overlay()
+
+    @property
+    def hidden_operations(self) -> frozenset[int]:
+        return self._hidden
 
     def _on_selection(self) -> None:
         items = self._tree.selectedItems()
@@ -458,7 +523,7 @@ class ToolpathPanel(QWidget):
         if job is None:
             self._viewer.set_overlay_lines(None)
             return
-        self._viewer.set_overlay_lines(build_toolpath_lines(job, active=self._active))
+        self._viewer.set_overlay_lines(build_toolpath_lines(job, active=self._active, hidden=self._hidden))
         if fit:
             self._viewer.fit_view()
 

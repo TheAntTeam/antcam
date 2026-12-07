@@ -314,6 +314,17 @@ def plan_part(
         state.apply(operation.moves, operation.tool.to_profile())
         operations.append(operation)
 
+    operation = _plan_edge_trim(
+        analysis,
+        stock=stock,
+        material_key=material_key,
+        machine_key=machine_key,
+        decisions=decisions,
+    )
+    if operation is not None:
+        state.apply(operation.moves, operation.tool.to_profile())
+        operations.append(operation)
+
     contour = _outer_contour(contours, decisions)
     if contour is not None:
         # A through profile needs a tool that reaches the bottom of the stock: the default small end mill
@@ -478,7 +489,166 @@ def _plan_wall_finishing(
             notes=(f"{len(level_sets)} levels", "stock allowance 0", f"dz {level_step:.2f} mm"),
         )
     ]
+    operations.extend(
+        _plan_steep_finishing(
+            analysis,
+            stock=stock,
+            material=material,
+            material_key=material_key,
+            machine_key=machine_key,
+            levels=levels,
+            decisions=decisions,
+        )
+    )
     return operations
+
+
+def _plan_steep_finishing(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds,
+    material: MaterialContext,
+    material_key: str,
+    machine_key: str,
+    levels: list[float],
+    decisions: list[str],
+) -> list[Operation]:
+    """Waterline passes where the *ball* follows the face, for the steep band.
+
+    A ball finishing a steep face touches it with the side of the sphere: the tool axis sits at
+    ``R sin(theta)`` from the contact, not at R. Offsetting by the radius (what a flat mill needs) cuts the
+    face by ``R (1 - sin(theta))``; offsetting by nothing leaves a ridge. The levels come from the wall pass
+    and the vertical spacing is the cusp one, so the passes are the same the flat mill uses but with the
+    sphere tangent to the surface.
+    """
+    from dataclasses import replace
+
+    from antcam_rc4.geometry.part_height import part_heights, slope
+    from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
+    from antcam_rc4.toolpath.motion import stacked_moves
+
+    if len(levels) < 2:
+        return []
+    spec = TOOLS[TARGET_SURFACE_TOOL]
+    radius = 0.5 * float(spec.diameter_mm)
+    asset = ToolAsset.from_tool_spec(spec)
+    tool = _tool_choice(spec, MATERIALS[material_key], MACHINES[machine_key], "pocket", asset)
+    grid = part_heights(analysis.model, resolution_mm=SURFACE_FINISHING_RESOLUTION_MM)
+    gradient = slope(grid.heights, grid.resolution_mm)
+    level_sets: list[tuple[float, tuple]] = []
+    entry_decision = None
+    for index, level in enumerate(levels):
+        if index == 0:
+            continue
+        depth = abs(levels[index - 1] - level)
+        if depth <= 1e-6:
+            continue
+        loops = []
+        for body_index, body in enumerate(analysis.model.bodies):
+            for loop_index, loop in enumerate(cross_section(body, level + LEVEL_PROBE_MM)):
+                if loop.is_hole or loop.area_mm2 < 1.0:
+                    continue
+                local = _loop_slope(loop, grid, gradient)
+                if local < 0.05:
+                    continue  # flat or vertical: not this pass, and a vertical face has no ball contact
+                sin_theta = local / math.sqrt(1.0 + local * local)
+                result = finish_contour(
+                    asset,
+                    material,
+                    list(loop.points),
+                    settings=FinishingSettings(
+                        depth_mm=depth,
+                        stepdown_mm=depth,
+                        offset_mm=radius * sin_theta,
+                        available_ramp_length_mm=loop.length_mm,
+                        closed_pocket=False,
+                        feature_kind="steep",
+                        outside_profile=True,
+                    ),
+                )
+                if not result.allowed:
+                    continue
+                entry_decision = entry_decision or result.entry
+                for position, candidate in enumerate(result.loops):
+                    loops.append(replace(candidate, region_index=body_index * 1000 + loop_index * 10 + position))
+        if loops:
+            level_sets.append((level, tuple(loops)))
+    if not level_sets or entry_decision is None:
+        return []
+    moves = stacked_moves(tuple(level_sets), entry=entry_decision, settings=_motion_settings(tool, stock))
+    if not moves:
+        return []
+    decisions.append(
+        f"steep finishing: ball {TARGET_SURFACE_TOOL} tangent to the faces over {len(level_sets)} levels, "
+        f"offset R·sin(theta), {sum(move.length_mm for move in moves if move.is_cutting):.0f} mm"
+    )
+    return [
+        Operation(
+            kind=PlanKind.FINISHING,
+            feature_id="steep_finishing",
+            tool=tool,
+            depth_mm=float(stock.top_z) - min(levels),
+            moves=moves,
+            notes=(f"{len(level_sets)} levels", "ball tangent to the face (R·sin theta offset)"),
+        )
+    ]
+
+
+def _loop_slope(loop, grid, gradient) -> float:
+    """Median slope of the surface along a loop, read from the height field."""
+    values = []
+    for point in loop.points[:: max(1, len(loop.points) // 40)]:
+        i = int(np.argmin(np.abs(grid.x - point[0])))
+        j = int(np.argmin(np.abs(grid.y - point[1])))
+        value = float(gradient[j, i])
+        if np.isfinite(value):
+            values.append(value)
+    return float(np.median(values)) if values else 0.0
+
+
+def _plan_edge_trim(
+    analysis: PartAnalysis,
+    *,
+    stock: StockBounds,
+    material_key: str,
+    machine_key: str,
+    decisions: list[str],
+) -> Operation | None:
+    """Close the object where two faces meet: the trim, after every face is finished.
+
+    Runs last (before the through profile, which separates the part): a pass that came after it would draw a
+    witness line exactly on the edge it just closed.
+    """
+    from antcam_rc4.toolpath.edge_trim import TRIM_PENETRATION_MM, convex_trim_edges, trim_moves
+
+    spec = TOOLS[TARGET_SURFACE_TOOL]
+    asset = ToolAsset.from_tool_spec(spec)
+    tool = _tool_choice(spec, MATERIALS[material_key], MACHINES[machine_key], "pocket", asset)
+    found = sum(len(convex_trim_edges(body)) for body in analysis.model.bodies)
+    if not found:
+        decisions.append("edge trim: no convex edge between slanted faces, skipped")
+        return None
+    moves = trim_moves(
+        analysis.model.bodies,
+        radius_mm=0.5 * float(spec.diameter_mm),
+        cut_feed_mm_min=tool.feed_mm_min,
+        plunge_feed_mm_min=tool.plunge_feed_mm_min,
+        clearance_z=float(stock.top_z) + 2.0,
+    )
+    if not moves:
+        return None
+    decisions.append(
+        f"edge trim: {found} convex edges with ball {TARGET_SURFACE_TOOL}, penetration "
+        f"{TRIM_PENETRATION_MM:g} mm, {sum(move.length_mm for move in moves if move.is_cutting):.0f} mm"
+    )
+    return Operation(
+        kind=PlanKind.FINISHING,
+        feature_id="edge_trim",
+        tool=tool,
+        depth_mm=TRIM_PENETRATION_MM,
+        moves=moves,
+        notes=("tangent to both faces", f"penetration {TRIM_PENETRATION_MM:g} mm"),
+    )
 
 
 def _plan_surface_finishing(

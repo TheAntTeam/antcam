@@ -286,3 +286,30 @@ def test_a_drilled_hole_is_visible_in_the_view(qt_app) -> None:
     lines = build_toolpath_lines(job)
     radius = np.hypot(lines[:, 0] - 10.0, lines[:, 1] - 10.0)
     assert radius.max() == pytest.approx(tool.diameter_mm * 0.5, abs=0.05)
+
+
+def test_the_tree_switches_a_path_on_and_off(qt_app, flange) -> None:
+    """A busy job is read one path at a time: the checkbox in the tree is the visibility switch."""
+    from PySide6.QtCore import Qt
+
+    from antcam_rc4.ui.toolpath_viewer import ToolpathPanel, build_toolpath_lines
+
+    analysis, job = flange
+    panel = ToolpathPanel()
+    panel.set_analysis(analysis)
+    assert panel.hidden_operations == frozenset()
+    everything = len(build_toolpath_lines(job))
+
+    # Switch one operation off through the tree.
+    item = panel.tree.topLevelItem(0)
+    indices = item.data(0, Qt.ItemDataRole.UserRole)
+    item.setCheckState(0, Qt.CheckState.Unchecked)
+    assert frozenset(int(index) for index in indices) <= panel.hidden_operations
+    assert len(build_toolpath_lines(job, hidden=panel.hidden_operations)) < everything
+
+    # A group switches all of its operations, and "Mostra tutti" brings them back.
+    parent = panel.tree.topLevelItem(0)
+    parent.setCheckState(0, Qt.CheckState.Checked)
+    panel.show_all_operations()
+    assert panel.hidden_operations == frozenset()
+    assert len(build_toolpath_lines(job, hidden=panel.hidden_operations)) == everything
