@@ -294,6 +294,7 @@ def finish_surface(
     settings: SurfaceFinishingSettings,
     clearance_z: float,
     material_heights: np.ndarray | None = None,
+    exact_tips: np.ndarray | None = None,
 ) -> tuple[Move, ...]:
     """Raster path over the slanted part of ``grid`` with a ball of ``tool_radius_mm``.
 
@@ -301,6 +302,10 @@ def finish_surface(
     rapid never lands inside the staircase the roughing pass left. The last millimetres are a feed.
     ``cross_pass`` runs the raster a second time along the other axis: one direction leaves scallops
     aligned with it, and the crossing pass halves the cusp where the slope runs across.
+
+    ``exact_tips`` is the tool-tip height computed on the *continuous* surface (`drop_cutter`). Sampling the
+    maximum on the grid of heights sits the ball too low between samples: on a slanted face it cuts the face
+    by 1-2 mm. When it is given, it replaces the sampled maximum.
     """
     heights = np.asarray(grid.heights, dtype=np.float64)
     if heights.size == 0:
@@ -318,7 +323,12 @@ def finish_surface(
         return ()
     if material_heights is not None and np.shape(material_heights) != heights.shape:
         raise ValueError("material_heights must have the shape of the grid")
-    centre = drop_cutter(np.where(mask, heights, NO_PART), tool_radius_mm, grid.resolution_mm)
+    if exact_tips is not None:
+        if np.shape(exact_tips) != heights.shape:
+            raise ValueError("exact_tips must have the shape of the grid")
+        centre = np.where(mask, np.asarray(exact_tips, dtype=np.float64), NO_PART)
+    else:
+        centre = drop_cutter(np.where(mask, heights, NO_PART), tool_radius_mm, grid.resolution_mm)
     step_cells = max(1, int(round(stepover / grid.resolution_mm)))
     sample_cells = max(1, int(round((settings.sample_mm or grid.resolution_mm) / grid.resolution_mm)))
 

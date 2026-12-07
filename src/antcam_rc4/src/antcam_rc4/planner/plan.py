@@ -497,6 +497,7 @@ def _plan_surface_finishing(
     consequence of the tolerance, not a guess. Flat faces and walls are left alone: a ball would polish a
     flat face and rub a wall, and both have their own pass.
     """
+    from antcam_rc4.toolpath.drop_cutter import ball_tip_heights
     from antcam_rc4.toolpath.surface_finishing import SurfaceFinishingSettings, finish_surface
 
     tool_spec = TOOLS[TARGET_SURFACE_TOOL]
@@ -509,6 +510,15 @@ def _plan_surface_finishing(
     if finite.size == 0:
         decisions.append("finishing: the part has no surface to finish, skipped")
         return None
+    triangles = np.concatenate(
+        [
+            np.asarray(body.positions, dtype=np.float64)[np.asarray(body.triangles, dtype=np.int64)]
+            for body in analysis.model.bodies
+            if body.triangle_count
+        ],
+        axis=0,
+    )
+    exact_tips = ball_tip_heights(triangles, grid.x, grid.y, float(tool_spec.diameter_mm) * 0.5)
     moves = finish_surface(
         grid,
         tool_radius_mm=float(tool_spec.diameter_mm) * 0.5,
@@ -520,6 +530,7 @@ def _plan_surface_finishing(
         ),
         clearance_z=float(stock.top_z) + 2.0,
         material_heights=state.heights_on(grid.x, grid.y),
+        exact_tips=exact_tips,
     )
     if not moves:
         decisions.append("finishing: no slanted surface to finish, skipped")
