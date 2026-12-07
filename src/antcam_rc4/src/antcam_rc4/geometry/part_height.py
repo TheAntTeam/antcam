@@ -88,6 +88,13 @@ def _rasterise(triangles: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarra
     dx = float(x[1] - x[0]) if x.size > 1 else 1.0
     dy = float(y[1] - y[0]) if y.size > 1 else 1.0
     for a, b, c in triangles:
+        # Only an *upward* facing triangle defines the top surface of the part. A vertical wall projects to a
+        # line (its interpolation produced phantom surfaces between top and floor) and the bottom face
+        # defines heights where the part has no top at all: inside a hole, or outside the plate.
+        normal = np.cross(b - a, c - a)
+        length = float(np.linalg.norm(normal))
+        if length <= 1e-12 or float(normal[2]) / length < 1e-3:
+            continue
         min_x = min(a[0], b[0], c[0])
         max_x = max(a[0], b[0], c[0])
         min_y = min(a[1], b[1], c[1])

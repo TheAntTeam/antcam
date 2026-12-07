@@ -51,7 +51,7 @@ class SurfaceFinishingSettings:
     overrun_mm: float | None = None
     """How far a scan line runs past the region. Without it the ends are left uncut: the ball covers a
     radius ahead of its centre, never behind it. Defaults to the tool radius."""
-    constant_scallop: bool = True
+    constant_scallop: bool = False
     """Scale the step by the local cosine of the slope: a constant *horizontal* step keeps a constant
     cusp only on a flat face, on a slope the step along the surface is larger by 1/cos(theta)."""
     cross_pass: bool = True
@@ -117,6 +117,25 @@ def drop_cutter(heights: np.ndarray, radius_mm: float, resolution_mm: float) -> 
     return tip
 
 
+def _finite_or(
+    value: float, centre: np.ndarray, row: int, line: int, along_x: bool, first: int, last: int
+) -> float | None:
+    """Height at a cell, falling back to the nearest cell of the run that has one.
+
+    An over-run cell lies outside the region: its tool-centre height is undefined there, and using it would
+    command a plunge to nothing. ``None`` means "no surface anywhere near": the cell is skipped, not cut.
+    """
+    value = float(value)
+    if np.isfinite(value):
+        return value
+    for cell in range(first, last + 1):
+        r, c = (row, cell) if along_x else (cell, line)
+        candidate = float(centre[r, c])
+        if np.isfinite(candidate):
+            return candidate
+    return None
+
+
 def _runs(mask_row: np.ndarray) -> list[tuple[int, int]]:
     """Contiguous runs of ``True`` as ``(start, stop)`` pairs (stop exclusive)."""
     if not mask_row.any():
@@ -175,8 +194,10 @@ def _raster_pass(
         zigzag = 1 if index % 2 == 0 else -1
         for start, stop in runs:
             # Over-run: the ball reaches a radius ahead of its centre, so the line must start before the
-            # region and end after it, or its two ends stay a radius uncut (the ridge at the start of a
-            # slanted face).
+            # region and end after it. Its *height* however exists only inside the region: outside, the
+            # tool centre is undefined and a -inf would plunge to the floor. The ends therefore copy the
+            # height of the nearest cell that does have a surface.
+            inner_first, inner_last = start, stop - 1
             start = max(0, start - overrun_cells)
             stop = min(strip.size, stop + overrun_cells)
             cells = list(range(start, stop, sample_cells))
@@ -187,7 +208,20 @@ def _raster_pass(
             first = cells[0]
             row, column = (line, first) if along_x else (first, line)
             x, y = float(xs[column]), float(ys[row])
-            z = float(centre[row, column])
+            z_first = _finite_or(
+                centre[row, min(max(column, inner_first), inner_last)]
+                if along_x
+                else centre[min(max(row, inner_first), inner_last), column],
+                centre,
+                row,
+                line,
+                along_x,
+                inner_first,
+                inner_last,
+            )
+            if z_first is None:
+                continue
+            z = z_first
             # Approach: up, across, then down to one safe gap above *the material that is still there*
             # (the roughing staircase), and feed the rest.
             approach = z + settings.safe_gap_mm
@@ -199,7 +233,20 @@ def _raster_pass(
             position = _cut(moves, position, (x, y, z), settings)
             for cell in cells:
                 row, column = (line, cell) if along_x else (cell, line)
-                target = (float(xs[column]), float(ys[row]), float(centre[row, column]))
+                z_cell = _finite_or(
+                    centre[row, min(max(column, inner_first), inner_last)]
+                    if along_x
+                    else centre[min(max(row, inner_first), inner_last), column],
+                    centre,
+                    row,
+                    line,
+                    along_x,
+                    inner_first,
+                    inner_last,
+                )
+                if z_cell is None:
+                    continue
+                target = (float(xs[column]), float(ys[row]), z_cell)
                 position = _cut(moves, position, target, settings)
             position = _rapid(moves, position, (position[0], position[1], clearance_z), settings)
         # Advance to the next scan line: a constant cusp on a slope needs a shorter horizontal step,
