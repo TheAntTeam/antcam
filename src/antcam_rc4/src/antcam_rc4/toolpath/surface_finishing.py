@@ -44,8 +44,10 @@ class SurfaceFinishingSettings:
     safe_gap_mm: float = 0.5
     min_slope: float = 0.02
     """Below this gradient the face is flat: it is the flat mill's job, a ball would just polish it."""
-    max_slope: float = 8.0
-    """Above this gradient a face is a wall, not a slope: a ball would only rub it, the flat mill cuts it."""
+    max_slope: float = 25.0
+    """Above this gradient a face is a wall, not a slope: a ball would only rub it, the flat mill cuts it.
+    The band up to here is finished by the ball on purpose: it is where a wall pass leaves its step, and the
+    ball's body reaches it from the last scan line."""
     sample_mm: float | None = None
     """Sampling along a scan line; one grid cell when not given."""
     overrun_mm: float | None = None

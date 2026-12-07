@@ -423,8 +423,18 @@ def _plan_wall_finishing(
             continue
         loops = []
         for body_index, body in enumerate(analysis.model.bodies):
+            below = {
+                round(loop.area_mm2, 3)
+                for loop in cross_section(body, max(stock.bottom_z, level - depth) - LEVEL_PROBE_MM * -1)
+                if not loop.is_hole
+            }
             for loop_index, loop in enumerate(cross_section(body, level + LEVEL_PROBE_MM)):
                 if loop.is_hole or loop.area_mm2 < 1.0:
+                    continue
+                # A *vertical* wall has the same section one step lower. Where it shrinks or grows, the face
+                # is slanted and a vertical pass would cut into it (that is the gouge along the arms): the
+                # ball finishes those bands.
+                if below and not any(abs(area - loop.area_mm2) <= 0.05 * max(loop.area_mm2, 1.0) for area in below):
                     continue
                 result = finish_contour(
                     tool_asset,
