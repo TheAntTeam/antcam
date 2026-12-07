@@ -295,6 +295,7 @@ def finish_surface(
     clearance_z: float,
     material_heights: np.ndarray | None = None,
     exact_tips: np.ndarray | None = None,
+    region_mask: np.ndarray | None = None,
 ) -> tuple[Move, ...]:
     """Raster path over the slanted part of ``grid`` with a ball of ``tool_radius_mm``.
 
@@ -306,6 +307,11 @@ def finish_surface(
     ``exact_tips`` is the tool-tip height computed on the *continuous* surface (`drop_cutter`). Sampling the
     maximum on the grid of heights sits the ball too low between samples: on a slanted face it cuts the face
     by 1-2 mm. When it is given, it replaces the sampled maximum.
+
+    ``region_mask`` is the area the pass is *confined* to — in this product the projection of the slanted
+    faces. Without it the region is "wherever the gradient is in a window", and a window is not a region: on
+    the flange the walls read as a gradient of 26 and slipped in, so the ball finished flat plate and walls
+    it had no business on.
     """
     heights = np.asarray(grid.heights, dtype=np.float64)
     if heights.size == 0:
@@ -313,12 +319,17 @@ def finish_surface(
     stepover = settings.stepover_mm or scallop_stepover_mm(tool_radius_mm, settings.scallop_mm)
     gradient = slope(heights, grid.resolution_mm)
     # A surface to finish: it exists (a hole does not), it is not flat and it is not a wall.
-    mask = (
-        np.isfinite(heights)
-        & np.isfinite(gradient)
-        & (gradient >= settings.min_slope)
-        & (gradient <= settings.max_slope)
-    )
+    if region_mask is not None:
+        if np.shape(region_mask) != heights.shape:
+            raise ValueError("region_mask must have the shape of the grid")
+        mask = np.asarray(region_mask, dtype=bool) & np.isfinite(heights)
+    else:
+        mask = (
+            np.isfinite(heights)
+            & np.isfinite(gradient)
+            & (gradient >= settings.min_slope)
+            & (gradient <= settings.max_slope)
+        )
     if not mask.any():
         return ()
     if material_heights is not None and np.shape(material_heights) != heights.shape:

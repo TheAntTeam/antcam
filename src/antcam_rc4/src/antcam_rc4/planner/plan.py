@@ -36,7 +36,12 @@ from antcam_rc4.calculators import calculate
 from antcam_rc4.calculators.models import MachineSpec, MaterialSpec, ToolSpec
 from antcam_rc4.calculators.presets import MACHINES, MATERIALS, OPERATIONS, TOOLS
 from antcam_rc4.features.models import FeatureKind, MachiningFeature
-from antcam_rc4.geometry.part_height import part_heights
+from antcam_rc4.geometry.part_height import (
+    coverage_mask,
+    part_heights,
+    slanted_triangles,
+    under_overhang,
+)
 from antcam_rc4.geometry.section import cross_section
 from antcam_rc4.part import PartAnalysis
 from antcam_rc4.planner.material import MaterialState
@@ -181,6 +186,12 @@ LEVEL_PROBE_MM = 1e-3
 #: Ball-nose cutter used for slanted and curved faces: Ø3.175, because the arms meet the boss with tight
 #: blends a Ø6 ball cannot reach without cusps.
 TARGET_SURFACE_TOOL = "ball_3_175_2f"
+
+#: Faces a ball finishes: the *slanted* ones, which is every face that is neither planar (0 degrees) nor
+#: vertical (90 degrees). Read from the mesh normals. The flange's slanted faces are at 18 degrees, but the
+#: arms' flanks reach past 70: a window would silently exclude the steepest ones, which are the hard case.
+SLANTED_MIN_DEG = 2.0
+SLANTED_MAX_DEG = 88.0
 
 #: Cusp height the surface finishing accepts. It is the tolerance that *generates* the raster step
 #: (scallop formula): 0,02 mm on Ø3.175 gives 0,50 mm of stepover and ~2.3 m of path on the flange.
@@ -670,6 +681,19 @@ def _plan_surface_finishing(
         axis=0,
     )
     exact_tips = ball_tip_heights(triangles, grid.x, grid.y, float(tool_spec.diameter_mm) * 0.5)
+    # The region is the projection of the *slanted faces*, from the mesh normals: the flange's are at 18
+    # degrees, so a window on the gradient either excludes them or lets the walls in.
+    slanted = slanted_triangles(analysis.model, min_deg=SLANTED_MIN_DEG, max_deg=SLANTED_MAX_DEG)
+    region = coverage_mask(slanted, grid.x, grid.y)
+    # Erode where a higher face stands within the ball radius: there the body would cut that face (the gouge
+    # at the top of the slants). The band it leaves is the trim's job, not the raster's.
+    region &= ~under_overhang(
+        exact_tips,
+        grid.heights,
+        0.5 * float(tool_spec.diameter_mm),
+        SURFACE_FINISHING_RESOLUTION_MM,
+        cusp_mm=SURFACE_FINISHING_SCALLOP_MM,
+    )
     moves = finish_surface(
         grid,
         tool_radius_mm=float(tool_spec.diameter_mm) * 0.5,
@@ -682,6 +706,7 @@ def _plan_surface_finishing(
         clearance_z=float(stock.top_z) + 2.0,
         material_heights=state.heights_on(grid.x, grid.y),
         exact_tips=exact_tips,
+        region_mask=region,
     )
     if not moves:
         decisions.append("finishing: no slanted surface to finish, skipped")

@@ -285,3 +285,30 @@ il modo per distinguerlo.
 
 Criterio di uscita: `gouge = 0` per *ogni* operazione, `rest ≤ cuspide + una cella` sulle regioni shallow e
 steep, e nessuna cella oltre 0,3 mm sul perimetro dopo il trim.
+
+---
+
+## 13. Confinamento della passata a sfera (2026-12-07)
+
+**Definizione corretta**: *obliqua* è ogni faccia che **non è planare né verticale** — 2°…88° dalla
+orizzontale. Le facce oblique del flange sono a **18°**, quindi la finestra 20–60° che avevo messo le
+escludeva **tutte** e la maschera ricadeva sul gradiente del campo di quota, dove una parete legge 26 e
+rientrava dalla finestra: da qui la sfera che finiva piastra e pareti.
+
+Ora la regione è la **proiezione delle facce oblique** (dalle normali della mesh, `slanted_triangles` +
+`coverage_mask`), erosa dove serve dalla regola del *corpo* della sfera (`under_overhang`): a distanza
+orizzontale `d` la sfera arriva a `punta + R − √(R²−d²)`, e una faccia più alta di così viene tagliata dal
+corpo. Il confronto usa la **punta esatta**, non la quota della superficie: così una pendenza non blocca se
+stessa (la punta già la segue), mentre una parete accanto sì.
+
+| | prima | ora |
+|---|---|---|
+| percorso della passata a sfera | 15 148 mosse · 7 170 mm | **10 092 mosse · 5 384 mm** (−25 %) |
+| gouge introdotto dalla passata | +27 celle | **+12 celle** |
+| rest dopo la passata | 665 | 656 |
+
+Restano **12 celle** in gouge sulla passata a sfera: sono sui **crinali convessi** fra due facce oblique, dove
+la punta esatta si infila *fra* le due facce per costruzione. La regione va quindi esclusa anche su una
+fascia lungo le creste (un raggio), e quella fascia — come il bordo delle regioni — è materia della
+**rifilatura (trim)**, non del raster: è esattamente la ragione per cui il trim esiste e per cui va
+riaccodato **dopo** che il raster è confinato.

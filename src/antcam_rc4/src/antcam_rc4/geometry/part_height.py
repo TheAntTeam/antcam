@@ -16,7 +16,15 @@ import numpy as np
 
 from antcam_rc4.geometry.step import PartBody, PartModel
 
-__all__ = ["HeightGrid", "height_grid", "part_heights", "slope"]
+__all__ = [
+    "HeightGrid",
+    "coverage_mask",
+    "height_grid",
+    "part_heights",
+    "slanted_triangles",
+    "slope",
+    "under_overhang",
+]
 
 #: Cells with no triangle above them keep this height: below any stock, so a query can tell "no part".
 NO_PART = -np.inf
@@ -157,3 +165,104 @@ def height_grid(
 def part_heights(model: PartModel, *, resolution_mm: float, margin_mm: float = 0.0) -> HeightGrid:
     """The whole model's surface: every body rasterised, the highest one wins."""
     return height_grid(model, resolution_mm=resolution_mm, margin_mm=margin_mm)
+
+
+def _triangle_angle_deg(normal: np.ndarray) -> float:
+    """Angle of a face from the horizontal, in degrees (0 flat, 90 vertical)."""
+    length = float(np.linalg.norm(normal))
+    if length <= 1e-12:
+        return 90.0
+    return math.degrees(math.atan2(math.hypot(float(normal[0]), float(normal[1])), abs(float(normal[2]))))
+
+
+def slanted_triangles(
+    body: PartBody | PartModel,
+    *,
+    min_deg: float = 20.0,
+    max_deg: float = 60.0,
+) -> np.ndarray:
+    """The triangles whose face is *slanted*: the ones a ball has to finish and the only ones.
+
+    The classification comes from the mesh normals, not from the gradient of a height field: on a 0.5 mm grid
+    a vertical wall reads as a gradient of 26 and slips under any threshold that is supposed to exclude it.
+    """
+    bodies = body.bodies if isinstance(body, PartModel) else (body,)
+    picked: list[np.ndarray] = []
+    for item in bodies:
+        positions = np.asarray(item.positions, dtype=np.float64)
+        triangles = np.asarray(item.triangles, dtype=np.int64)
+        if triangles.size == 0:
+            continue
+        corner = positions[triangles]
+        for index in range(corner.shape[0]):
+            a, b, c = corner[index, 0], corner[index, 1], corner[index, 2]
+            normal = np.cross(b - a, c - a)
+            angle = _triangle_angle_deg(normal)
+            if min_deg <= angle <= max_deg and float(normal[2]) > 0.0:
+                picked.append(corner[index])
+    return np.asarray(picked).reshape(-1, 3, 3) if picked else np.empty((0, 3, 3))
+
+
+def coverage_mask(triangles: np.ndarray, x: np.ndarray, y: np.ndarray) -> np.ndarray:
+    """Cells whose centre falls inside the XY projection of any triangle."""
+    mask = np.zeros((y.size, x.size), dtype=bool)
+    if len(triangles) == 0:
+        return mask
+    for triangle in triangles:
+        a, b, c = triangle[0], triangle[1], triangle[2]
+        low_x, high_x = min(a[0], b[0], c[0]), max(a[0], b[0], c[0])
+        low_y, high_y = min(a[1], b[1], c[1]), max(a[1], b[1], c[1])
+        i0 = max(0, int(np.searchsorted(x, low_x)) - 1)
+        i1 = min(x.size, int(np.searchsorted(x, high_x)) + 1)
+        j0 = max(0, int(np.searchsorted(y, low_y)) - 1)
+        j1 = min(y.size, int(np.searchsorted(y, high_y)) + 1)
+        if i0 >= i1 or j0 >= j1:
+            continue
+        xx, yy = np.meshgrid(x[i0:i1], y[j0:j1])
+        denominator = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1])
+        if abs(denominator) < 1e-12:
+            # Edge-on triangle: it has no projection to speak of; its area is a line.
+            continue
+        l1 = ((b[1] - c[1]) * (xx - c[0]) + (c[0] - b[0]) * (yy - c[1])) / denominator
+        l2 = ((c[1] - a[1]) * (xx - c[0]) + (a[0] - c[0]) * (yy - c[1])) / denominator
+        l3 = 1.0 - l1 - l2
+        inside = (l1 >= -1e-9) & (l2 >= -1e-9) & (l3 >= -1e-9)
+        mask[j0:j1, i0:i1] |= inside
+    return mask
+
+
+def under_overhang(
+    tips: np.ndarray,
+    heights: np.ndarray,
+    radius_mm: float,
+    resolution_mm: float,
+    *,
+    cusp_mm: float = 0.02,
+) -> np.ndarray:
+    """Cells where the ball's **body** would cut a face above it.
+
+    The ball covers a dome, not a cylinder: with its tip at ``tips`` the surface of the sphere is
+    ``tips + R - sqrt(R^2 - d^2)`` at a horizontal distance ``d`` from the axis. A neighbour higher than that
+    is material the body would cut — and that is the gouge at the top of a slanted face, where the ball sits
+    low and its upper half reaches into the wall beside it. Using the *exact* tip (rather than the surface
+    height) is what keeps a slope from blocking itself: the tip already accounts for the slope it follows.
+    """
+    if radius_mm <= 0.0 or resolution_mm <= 0.0:
+        raise ValueError("radius_mm and resolution_mm must be positive")
+    field = np.where(np.isfinite(heights), heights, -np.inf)
+    blocked = np.zeros(heights.shape, dtype=bool)
+    reach = int(math.floor(radius_mm / resolution_mm))
+    for step_v in range(-reach, reach + 1):
+        for step_u in range(-reach, reach + 1):
+            distance = math.hypot(step_u, step_v) * resolution_mm
+            if distance <= 0.0 or distance > radius_mm:
+                continue
+            dome = tips + radius_mm - math.sqrt(max(radius_mm * radius_mm - distance * distance, 0.0))
+            moved = np.full_like(field, -np.inf)
+            source_rows = slice(max(0, -step_v), field.shape[0] - max(0, step_v))
+            target_rows = slice(max(0, step_v), field.shape[0] - max(0, -step_v))
+            source_cols = slice(max(0, -step_u), field.shape[1] - max(0, step_u))
+            target_cols = slice(max(0, step_u), field.shape[1] - max(0, -step_u))
+            moved[target_rows, target_cols] = field[source_rows, source_cols]
+            blocked |= moved > dome + cusp_mm
+    return blocked
