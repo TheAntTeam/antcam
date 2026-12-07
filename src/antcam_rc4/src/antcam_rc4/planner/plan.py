@@ -46,6 +46,7 @@ from antcam_rc4.toolpath.area_clearing import ClearingSettings, clear_area
 from antcam_rc4.toolpath.capabilities import MaterialContext, ToolAsset
 from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
 from antcam_rc4.toolpath.motion import MotionSettings, clearing_moves, finishing_moves
+from antcam_rc4.toolpath.surface_finishing import scallop_stepover_mm
 
 __all__ = ["Job", "Operation", "PlanKind", "ToolChoice", "plan_part"]
 
@@ -348,15 +349,42 @@ def _plan_wall_finishing(
     """
     from antcam_rc4.toolpath.finishing import FinishingSettings, finish_contour
 
+    # A wall is cut by the *flat* mill: its square corner reaches the floor at the base, while a ball
+    # would leave a fillet of its own radius there (measured: flat residuals 55 -> 190 with the ball). What
+    # changes is the spacing: the passes are set by the accepted cusp, not by the roughing step-down — the
+    # 3 mm step-down was exactly what left 3.54 mm of material on the steep and vertical cells.
     tool_key, tool, tool_asset, reaches = _tool_for_depth(
         float(stock.top_z - stock.bottom_z), material_key=material_key, machine_key=machine_key
     )
     if not reaches:
         decisions.append("wall finishing: no cutter reaches the stock, skipped")
         return []
-    levels = _roughing_levels(analysis, stock, 0.5 * tool.diameter_mm)
-    if not levels:
+    tool_spec = TOOLS[tool_key]
+    stepover = scallop_stepover_mm(0.5 * float(tool_spec.diameter_mm), SURFACE_FINISHING_SCALLOP_MM)
+    # On a wall at angle theta a Z step of dz leaves a lateral step dz / sin(theta); matching the raster
+    # cusp needs dz = sin(theta) * stepover. 60 degrees is the conservative end of "steep".
+    level_step = math.sin(math.radians(60.0)) * stepover
+    floors: list[float] = []
+    for graph in analysis.graphs:
+        if graph is None:
+            continue
+        for feature in graph.features:
+            if feature.kind is not FeatureKind.FACE_PLANAR:
+                continue
+            if abs(feature.bbox_max[2] - feature.bbox_min[2]) > 1e-6:
+                continue
+            z = float(feature.bbox_min[2])
+            if stock.bottom_z + 1e-6 < z < stock.top_z - 1e-6:
+                floors.append(round(z, 6))
+    if not floors:
         return []
+    floor = min(floors)
+    levels = []
+    level = float(stock.top_z)
+    while level > floor + 1e-6:
+        levels.append(round(max(floor, level - level_step), 6))
+        level = max(floor, level - level_step)
+    levels = tuple(levels)
     operations: list[Operation] = []
     previous = float(stock.top_z)
     # The last level is the floor band: the outside wall there belongs to the through profile, which is
@@ -368,7 +396,9 @@ def _plan_wall_finishing(
             continue
         for body in analysis.model.bodies:
             for loop in cross_section(body, level + LEVEL_PROBE_MM):
-                if loop.is_hole or loop.area_mm2 < 4.0 * tool.diameter_mm * tool.diameter_mm:
+                # Do not skip a thin section: at the top of a slanted arm the section *is* a sliver, and
+                # skipping it left a whole 13 mm column of material there.
+                if loop.is_hole or loop.area_mm2 < 1.0:
                     continue
                 result = finish_contour(
                     tool_asset,
@@ -404,8 +434,8 @@ def _plan_wall_finishing(
     if operations:
         cut_length = sum(operation.length_mm for operation in operations)
         decisions.append(
-            f"wall finishing: {len(operations)} profile passes with {tool_key}, "
-            f"{cut_length:.0f} mm of path, allowance 0"
+            f"wall finishing: {len(operations)} waterline passes with {tool_key} at dz={level_step:.2f} mm "
+            f"(cusp {SURFACE_FINISHING_SCALLOP_MM:g} mm), {cut_length:.0f} mm of path, allowance 0"
         )
     return operations
 

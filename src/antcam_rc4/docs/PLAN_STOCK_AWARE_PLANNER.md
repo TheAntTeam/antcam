@@ -375,3 +375,31 @@ coerente con la formula esatta usata nel motore (0,502 vs 0,504 mm a cuspide 0,0
 
 Restano: i raccordi parete-fondo (una sfera Ø3.175 non entra in un raccordo stretto; servirebbe un
 utensile più piccolo, fuori dai Ø ammessi) e la scelta automatica della direzione del raster per faccia.
+
+### Analisi del residuo di finitura (2026-12-06)
+
+Misura: quota del pezzo (0,5 mm) contro stato simulato, celle classificate per **pendenza locale** e
+residuo `sim − pezzo`. Prima dell'intervento: **276 celle** con oltre 1 mm, distribuite così — piatte 55,
+oblique 3, ripide 107, pareti 111 — con residuo **mediano 3,54 mm**, cioè *un passo di sgrossatura*.
+
+Diagnosi: le passate di parete usavano le quote della sgrossatura (3 mm). Su una parete il gradino
+verticale fra due passate è esattamente quel passo, quindi restava materiale pari a 3 mm su tutte le facce
+ripide e verticali. Due esperimenti, entrambi misurati:
+
+| variante | celle > 1 mm | piatte | ripide | pareti |
+|---|---|---|---|---|
+| passate a 3 mm (prima) | 276 | 55 | 107 | 111 |
+| passate a dz dalla cuspide (**0,60 mm**), sfera Ø3.175 | 588 | 190 | 200 | 192 |
+| passate a dz 0,60 mm, **fresa piatta** Ø6 | **194** | **18** | 79 | 94 |
+
+La sfera sulla parete è **peggio**: lascia un raccordo del proprio raggio alla base (piatte 55 → 190). La
+fresa piatta con passo *da cuspide* è la combinazione giusta (piatte 55 → 18). Le passate passano quindi a
+`dz = sin(60°) · passo_raster` = 0,60 mm, 21 quote, 4 539 mm di percorso.
+
+Residuo che resta (194 celle): sono **artefatti di bordo sulle lamelle sottili** (i bracci, spessi 2–4 mm):
+al confine della lamella lo stato a 1 mm conserva il materiale della lamella (8,1) mentre la griglia del
+pezzo a 0,5 mm legge la piastra (5,0). Non è percorso mancante: è risoluzione. Servirebbe un utensile più
+piccolo dei Ø ammessi, oppure una griglia di stato più fine per la misura.
+
+Nel piano: **33 operazioni**, percorso 18 392 mm sgrossatura · 2 704 fori · **10 076 finitura** · 2 510
+profilo, 147 136 mm³ rimossi, **0 collisioni**, piano in 2,6 s.
